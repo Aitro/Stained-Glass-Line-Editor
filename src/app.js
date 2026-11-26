@@ -39,7 +39,7 @@ function loadImage(img,name,isSample){
   if(S.penMarks&&S.penMarks.length){S.penMarks=[];S.penPreview=[];if(typeof penBar==='function')penBar();}
   const c=document.createElement('canvas');c.width=img.width||img.naturalWidth;c.height=img.height||img.naturalHeight;
   const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0);
-  S.src=c;S.name=name;S.sample=isSample;S.go=false;S.strokes=null;if(S.resultURL)URL.revokeObjectURL(S.resultURL);S.resultURL=null;S.resultBlob=null;S.svg=null;
+  S.srcRaw=c;S.src=$('lightLead').checked?lightLeadCanvas(c):c;S.name=name;S.sample=isSample;S.go=false;S.strokes=null;if(S.resultURL)URL.revokeObjectURL(S.resultURL);S.resultURL=null;S.resultBlob=null;S.svg=null;
   if(S.fixMode)$('fixBtn').click();closeFixPop();waitForGo();
   loadFixes(name,c.width,c.height);
   $('fileName').textContent=name;$('sampleTag').hidden=!isSample;$('saveProject').disabled=false;$('sSize').textContent=c.width+' × '+c.height+' px';
@@ -53,6 +53,51 @@ function loadImage(img,name,isSample){
   else if(!isSample||$('lockRatio').checked){$('lockRatio').checked=true;const z=sizeIn(),L=Math.max(z.w,z.h);const r=S.crop.h/S.crop.w;
     if(r>=1){$('sizeH').value=fit2(L);$('sizeW').value=fit2(L/r);}else{$('sizeW').value=fit2(L);$('sizeH').value=fit2(L*r);}}
   prepare();}
+// A photo of a finished panel soldered with silver or copper: the lines are lighter than dark glass and greyer
+// than coloured glass. Each pixel that is grey (little colour) and not dark counts as line. The panel is the glass
+// with those thin lines closed over; a band of grey round its edge is the outer came, and the line where that band
+// meets the glass is the panel's outer line (made an exact oval when the edge is one). The picture is turned into
+// a plain black line drawing of that, which the rest of the tool works on as it would any drawing.
+function lightLeadCanvas(c){const W=c.width,H=c.height,N=W*H,d=c.getContext('2d').getImageData(0,0,W,H).data;
+  const lead=new Uint8Array(N);for(let i=0;i<N;i++){const r=d[4*i],g=d[4*i+1],b=d[4*i+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b);lead[i]=d[4*i+3]>=128&&mx>=55&&(mx-mn)<0.55*mx?1:0;}
+  // (distance to the nearest set pixel: two passes)
+  const dist=a=>{const D=new Float32Array(N),INF=1e9;for(let i=0;i<N;i++)D[i]=a[i]?0:INF;
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x;if(!D[i])continue;let v=D[i];if(x>0)v=Math.min(v,D[i-1]+1);if(y>0){v=Math.min(v,D[i-W]+1);if(x>0)v=Math.min(v,D[i-W-1]+1.4142);if(x<W-1)v=Math.min(v,D[i-W+1]+1.4142);}D[i]=v;}
+    for(let y=H-1;y>=0;y--)for(let x=W-1;x>=0;x--){const i=y*W+x;if(!D[i])continue;let v=D[i];if(x<W-1)v=Math.min(v,D[i+1]+1);if(y<H-1){v=Math.min(v,D[i+W]+1);if(x<W-1)v=Math.min(v,D[i+W+1]+1.4142);if(x>0)v=Math.min(v,D[i+W-1]+1.4142);}D[i]=v;}return D;};
+  const grow=(a,r)=>{const D=dist(a),o=new Uint8Array(N);for(let i=0;i<N;i++)o[i]=D[i]<=r?1:0;return o;};
+  const shrink=(a,r)=>{const b=new Uint8Array(N);for(let i=0;i<N;i++)b[i]=a[i]?0:1;const D=dist(b),o=new Uint8Array(N);for(let i=0;i<N;i++)o[i]=D[i]>r?1:0;return o;};
+  // (holes filled, then only the largest piece kept)
+  const solid=a=>{const out=new Uint8Array(N),st=[];for(let x=0;x<W;x++){st.push(x,(H-1)*W+x);}for(let y=0;y<H;y++){st.push(y*W,y*W+W-1);}
+      const seen=new Uint8Array(N);while(st.length){const i=st.pop();if(seen[i]||a[i])continue;seen[i]=1;const y=(i/W)|0,x=i-y*W;if(x>0)st.push(i-1);if(x<W-1)st.push(i+1);if(y>0)st.push(i-W);if(y<H-1)st.push(i+W);}
+      for(let i=0;i<N;i++)out[i]=seen[i]?0:1;
+      const lab=new Int32Array(N);let best=0,bs=0,n=0;for(let s0=0;s0<N;s0++){if(!out[s0]||lab[s0])continue;n++;let c=0;st.push(s0);lab[s0]=n;
+        while(st.length){const i=st.pop();c++;const y=(i/W)|0,x=i-y*W;for(const j of[x>0?i-1:-1,x<W-1?i+1:-1,y>0?i-W:-1,y<H-1?i+W:-1])if(j>=0&&out[j]&&!lab[j]){lab[j]=n;st.push(j);}}
+        if(c>bs){bs=c;best=n;}}
+      for(let i=0;i<N;i++)out[i]=lab[i]===best?1:0;return out;};
+  // (the lines' width: the middle run of line across)
+  const runs=[];for(let y=0;y<H;y+=2){let k=0;for(let x=0;x<W;x++){if(lead[y*W+x])k++;else{if(k>0&&k<40)runs.push(k);k=0;}}}runs.sort((a,b)=>a-b);
+  const lw=runs.length?Math.max(2,runs[runs.length>>1]):3,r=Math.max(2,Math.round(0.9*lw));
+  const glass=new Uint8Array(N);for(let i=0;i<N;i++)glass[i]=lead[i]?0:1;
+  let panel=solid(shrink(grow(glass,r),r));panel=solid(grow(shrink(panel,2*r),2*r));
+  const out=new Uint8Array(N);for(let i=0;i<N;i++)out[i]=panel[i]?0:1;let inside=dist(out);
+  // (an oval edge: fitted, so the outer line is exact; where the panel runs off the picture the fit leaves that part out)
+  {const P=[];for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x;if(panel[i]&&(!panel[i-1]||!panel[i+1]||!panel[i-W]||!panel[i+W]))P.push(x,y);}
+    if(P.length>40){const M=Array.from({length:5},()=>new Float64Array(6)),cx=W/2,cy=H/2,sc=2/Math.max(W,H);
+      for(let k=0;k<P.length;k+=2){const x=(P[k]-cx)*sc,y=(P[k+1]-cy)*sc,v=[x*x,x*y,y*y,x,y];for(let a=0;a<5;a++){for(let b=0;b<5;b++)M[a][b]+=v[a]*v[b];M[a][5]+=v[a];}}
+      for(let a=0;a<5;a++){let piv=a;for(let b=a+1;b<5;b++)if(Math.abs(M[b][a])>Math.abs(M[piv][a]))piv=b;[M[a],M[piv]]=[M[piv],M[a]];const q=M[a][a];if(Math.abs(q)<1e-12)break;for(let b=a;b<6;b++)M[a][b]/=q;for(let e=0;e<5;e++)if(e!==a){const f=M[e][a];for(let b=a;b<6;b++)M[e][b]-=f*M[a][b];}}
+      const[A,B,C,D,E]=M.map(row=>row[5]);
+      if(4*A*C-B*B>0){const g=(x,y)=>{const X=(x-cx)*sc,Y=(y-cy)*sc,F=A*X*X+B*X*Y+C*Y*Y+D*X+E*Y-1,gx=(2*A*X+B*Y+D)*sc,gy=(B*X+2*C*Y+E)*sc;return-F/(Math.hypot(gx,gy)||1e-9);};
+        let err=0;for(let k=0;k<P.length;k+=2)err+=Math.abs(g(P[k],P[k+1]));err/=P.length/2;
+        if(err<0.01*Math.max(W,H)){const I=new Float32Array(N);for(let y=0;y<H;y++)for(let x=0;x<W;x++)I[y*W+x]=g(x,y);inside=I;}}}}
+  // (the outer came: a band round the edge where grey runs high; its inner side is the outer line)
+  const lim=Math.max(6,Math.round(0.06*Math.max(W,H))),fr=new Float64Array(lim),ct=new Float64Array(lim);
+  for(let i=0;i<N;i++){const k=Math.floor(inside[i]);if(k>=0&&k<lim){ct[k]++;fr[k]+=lead[i];}}for(let k=0;k<lim;k++)fr[k]=ct[k]?fr[k]/ct[k]:0;
+  let base=0,nb=0;for(let k=lim>>1;k<lim;k++){base+=fr[k];nb++;}base/=nb||1;
+  // (the band runs from the edge in for as long as grey stays well above what the glass further in has)
+  const hi=Math.max(0.2,3*base);let pk=0;if(fr[0]>=hi||fr[1]>=hi)for(let k=0;k<(lim>>1);k++)if(fr[k]>=hi)pk=k;
+  const o=document.createElement('canvas');o.width=W;o.height=H;const g=o.getContext('2d'),im=g.createImageData(W,H),q=im.data;
+  for(let i=0;i<N;i++){const t=inside[i],on=(lead[i]&&t>pk+(pk?1.5:0.5)*lw)||Math.abs(t-pk-lw/2)<lw/2;const v=on?0:255;q[4*i]=q[4*i+1]=q[4*i+2]=v;q[4*i+3]=255;}
+  g.putImageData(im,0,0);return o;}
 function findCrop(){const c=S.src,d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;const inv=$('invert').checked;
   let x0=c.width,y0=c.height,x1=-1,y1=-1;
   for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++){const i=4*(y*c.width+x);const l=d[i+3]<128?(inv?0:255):Math.min(.299*d[i]+.587*d[i+1]+.114*d[i+2],Math.max(d[i],d[i+1],d[i+2])+40);
@@ -81,7 +126,7 @@ function prepare(){if(!S.src)return;
   S.work={w:ww,h:wh};S.lastGray=gr.slice();S.loadId++;S.running=true;setStatus('Enlarging…',true);
   worker.postMessage({type:'load',id:S.loadId,w:ww,h:wh,colored:S.colorFill,buf:gr.buffer,mx:mxa.buffer,ch:cha.buffer},[gr.buffer,mxa.buffer,cha.buffer]);
   updateLabels();}
-function params(){return{auto:$('threshAuto').checked,threshold:+$('thresh').value,invert:$('invert').checked,smooth:+$('smooth').value,exact:$('exactShapes').checked,dropText:$('dropText').checked,ovalToRect:$('ovalToRect').checked,photo:$('photoIn').checked,keepGaps:$('keepGaps').checked,joinPieces:$('joinPieces').checked,dropIslands:$('dropIslands').checked,square:$('squareUp').checked,fixes:fixesForWorker(),areas:areasForWorker(),halves:halvesForWorker(),inkAxes:!!S.wantInk||S.fixes.some(f=>f.mode==='half'),
+function params(){return{auto:$('threshAuto').checked,threshold:+$('thresh').value,invert:$('invert').checked,smooth:+$('smooth').value,exact:$('exactShapes').checked,dropText:$('dropText').checked,ovalToRect:$('ovalToRect').checked,photo:$('photoIn').checked&&!$('lightLead').checked,keepGaps:$('keepGaps').checked,joinPieces:$('joinPieces').checked,dropIslands:$('dropIslands').checked,square:$('squareUp').checked,fixes:fixesForWorker(),areas:areasForWorker(),halves:halvesForWorker(),inkAxes:!!S.wantInk||S.fixes.some(f=>f.mode==='half'),
   lines:linesForWorker(),guides:guidesForWorker(),asDrawn:S.mode==='drawn',newHalf:widthIn()*S.workPPI/2};}
 let timer=null;
 // A new picture is only shown at first. Level lines redraws it tidied (smooth curves, rebuilt joints, exact lines
@@ -879,7 +924,7 @@ $('fixLayer').addEventListener('pointerup',e=>{if(!press)return;const p=press;
   if(p.draw){press=null;const d=S.drawLine;S.drawLine=null;if(!d||!d.b||Math.hypot(d.b[0]-d.a[0],d.b[1]-d.a[1])<10/layerScale()){drawFixLayer();return;}
     const[ax,ay]=workToSrc(...pageToWorkInternal(d.a[0],d.a[1])),[bx,by]=workToSrc(...pageToWorkInternal(d.b[0],d.b[1]));// (on a drawing it takes the place of a line it is drawn along, as the blue pen does; on a photo the line is added
     // to the picture before tracing)
-    if($('photoIn').checked){changeFixes(()=>S.fixes.push({mode:'line',ax,ay,bx,by}));return;}
+    if($('photoIn').checked&&!$('lightLead').checked){changeFixes(()=>S.fixes.push({mode:'line',ax,ay,bx,by}));return;}
     S.undo=S.undo||[];S.undo.push(JSON.stringify(S.fixes));if(S.undo.length>50)S.undo.shift();const before=S.fixes.slice();
     S.fixes.push({mode:'move',hand:true,pts:[ax,ay,bx,by]});saveFixes();closeFixPop();afterFixChange(before);setStatus('Line drawn',false);return;}
   if(p.sym){press=null;const hv=S.symPending;if(hv&&p.dragging)hv.off=(hv.off||0)+p.off/(hv.flip==='tb'?S.sy:S.sx);drawFixLayer();symMenu();return;}
@@ -1083,7 +1128,10 @@ $('threshAuto').addEventListener('change',()=>{if($('threshAuto').checked)$('thr
 $('smooth').addEventListener('input',()=>{updateLabels();schedule(run,350);});
 $('invert').addEventListener('change',()=>{if(S.src){findCrop();prepare();}});
 $('dropText').addEventListener('change',()=>schedule(run,0));
-$('ovalToRect').addEventListener('change',()=>schedule(run,0));$('photoIn').addEventListener('change',()=>schedule(run,0));
+$('ovalToRect').addEventListener('change',()=>schedule(run,0));
+// (switching silver or copper lines on or off: the picture is worked out again from the photo as loaded)
+$('lightLead').addEventListener('change',()=>{if(!S.srcRaw)return;S.src=$('lightLead').checked?lightLeadCanvas(S.srcRaw):S.srcRaw;const was=S.crop;findCrop();
+  if($('lockRatio').checked&&was){const z=sizeIn(),r=S.crop.h/S.crop.w;$('sizeH').value=fit2(z.w*r);updateLabels();}prepare();});$('photoIn').addEventListener('change',()=>schedule(run,0));
 $('keepGaps').addEventListener('change',()=>schedule(run,0));
 $('joinPieces').addEventListener('change',()=>schedule(run,0));
 $('dropIslands').addEventListener('change',()=>schedule(run,0));
@@ -1129,7 +1177,7 @@ function loadFile(file){if(file&&(file.type==='application/json'||/\.json$/i.tes
 $('fileInput').addEventListener('change',e=>{loadFile(e.target.files[0]);e.target.value='';});
 // ---- Project file: the picture (exactly as it was opened), every setting, all the fixes and whether it was levelled,
 // in one file. Fixes otherwise live only in this browser; a project can be kept, moved to another computer, or sent.
-const PROJECT_SETTINGS=['sizeW','sizeH','lockRatio','widthNum','unit','borderOn','borderNum','borderPos','smooth','thresh','threshAuto','invert','dropText','photoIn','ovalToRect','dropIslands','joinPieces','keepGaps','exactShapes','squareUp','transparent','fixReach','pngPPI','exactSize'];
+const PROJECT_SETTINGS=['sizeW','sizeH','lockRatio','widthNum','unit','borderOn','borderNum','borderPos','smooth','thresh','threshAuto','invert','dropText','photoIn','lightLead','ovalToRect','dropIslands','joinPieces','keepGaps','exactShapes','squareUp','transparent','fixReach','pngPPI','exactSize'];
 function projectSettings(){const o={};for(const id of PROJECT_SETTINGS){const e=$(id);if(!e)continue;o[id]=e.type==='checkbox'?e.checked:e.value;}return o;}
 function setProjectSettings(o){for(const id of PROJECT_SETTINGS){const e=$(id);if(!e||!(id in o))continue;if(e.type==='checkbox')e.checked=!!o[id];else e.value=o[id];}}
 $('saveProject').addEventListener('click',()=>{if(!S.src)return;const name=S.name+'-project.json',tgt=saveTarget('json',name);
@@ -1533,10 +1581,10 @@ function markFixes(PUR,BLU,w,h,toW,cell){const pts=S.strokes,offs=S.offs,lwW=Mat
     // so nothing disappears that was not marked to)
     // (each end carried to the line it reaches, when one is close)
     // (on a drawing this is left to the line put in, which joins it to where the line it replaces carries on)
-    if($('photoIn').checked)for(const end of[0,poly.length-1]){const p=poly[end],r=nearPt(p[0],p[1],3*lwW,true);if(r)poly[end]=[pts[2*r.i],pts[2*r.i+1]];}
+    if($('photoIn').checked&&!$('lightLead').checked)for(const end of[0,poly.length-1]){const p=poly[end],r=nearPt(p[0],p[1],3*lwW,true);if(r)poly[end]=[pts[2*r.i],pts[2*r.i+1]];}
     // (a mark is drawn by hand and seldom lies right on the lead: it is kept as a guide, and the tool looks for the
     // lead in the photo along it, drawing the mark itself only where none shows)
-    {const g=[];for(const p of poly)g.push(...toSrc(p[0],p[1]));fixes.push({mode:$('photoIn').checked?'guide':'move',pts:g});}nb++;}}}
+    {const g=[];for(const p of poly)g.push(...toSrc(p[0],p[1]));fixes.push({mode:$('photoIn').checked&&!$('lightLead').checked?'guide':'move',pts:g});}nb++;}}}
   return{fixes,np,nb};}
 
 })();
