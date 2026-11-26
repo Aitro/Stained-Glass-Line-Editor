@@ -4818,14 +4818,17 @@ function projectSettings(){const o={};for(const id of PROJECT_SETTINGS){const e=
 function setProjectSettings(o){for(const id of PROJECT_SETTINGS){const e=$(id);if(!e||!(id in o))continue;if(e.type==='checkbox')e.checked=!!o[id];else e.value=o[id];}}
 $('saveProject').addEventListener('click',()=>{if(!S.src)return;const name=S.name+'-project.json',tgt=saveTarget('json',name);
   const data=JSON.stringify({app:'lead-line-leveler',kind:'project',version:1,saved:new Date().toISOString(),name:S.name,
-    image:S.src.toDataURL('image/png'),settings:projectSettings(),fixes:S.fixes||[],mode:S.go?S.mode:null});
+    image:(S.srcRaw||S.src).toDataURL('image/png'),photoKept:true,settings:projectSettings(),fixes:S.fixes||[],mode:S.go?S.mode:null});
   save(data,'json',tgt,name);});
 function openProject(file){const r=new FileReader();r.onerror=()=>setStatus('Could not read that file.',false);
   r.onload=()=>{let P;try{P=JSON.parse(r.result);}catch(e){P=null;}
     if(!P||P.app!=='lead-line-leveler'||P.kind!=='project'||typeof P.image!=='string'){setStatus('That file is not a Lead Line Leveler project.',false);return;}
     const img=new Image();img.onerror=()=>setStatus('The picture in that project could not be read.',false);
     img.onload=()=>{if(pdfDoc){try{pdfDoc.destroy();}catch(e){}pdfDoc=null;}$('pdfPage').hidden=true;S.axes=null;S.fileSize=null;S.pdfDpi=0;
-      const st=P.settings||{};setProjectSettings(st);
+      const st=Object.assign({},P.settings||{});
+      // (a project saved before the photo itself was kept holds the line drawing made from it)
+      if(st.lightLead&&!P.photoKept)st.lightLead=false;
+      setProjectSettings(st);
       loadImage(img,P.name||file.name.replace(/(-project)?\.json$/i,''),false);
       // (the project's own size, settings and fixes win over anything this browser remembered for the picture)
       setProjectSettings(st);updateLabels();rememberSize();prepare();
