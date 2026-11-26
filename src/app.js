@@ -792,6 +792,11 @@ function moveLines(P,f){if(!f||!Array.isArray(f.pts)||f.pts.length<4)return P;co
         if(ok)for(let m=last+1;m<k;m++)drop[a+m]=1;}last=k;}
     // (a short line between two joints mostly beside it goes whole, its end points too)
     {let nd=0;for(let k=a;k<=b;k++)nd+=drop[k];if(nd>0&&nd<b-a+1&&nd>=0.6*(b-a+1)){let ok=true;for(let k=a;k<=b&&ok;k++)if(!drop[k]){const r=near(P[2*k],P[2*k+1]);if(r.d>Math.max(8*lw,R+lw)||r.beyond)ok=false;}if(ok)for(let k=a;k<=b;k++)drop[k]=1;}}}
+  // (only when the new line runs along an old one for most of its length does it take that line's place: a line that
+  // merely meets another at a slant, or ends close beside it, is added and the old line left whole)
+  if(any){let pl=0;for(let k=1;k<L.length;k++)pl+=Math.hypot(L[k][0]-L[k-1][0],L[k][1]-L[k-1][1]);let dl=0;
+    for(let s=0;s<n;s++)for(let i=o[s]+1;i<o[s+1];i++)if(drop[i]&&drop[i-1])dl+=Math.hypot(P[2*i]-P[2*i-2],P[2*i+1]-P[2*i-1]);
+    if(dl<0.5*pl)any=false;}
   if(!any)return addPath(P,L0);
   // (the old line's ends where it carries on beyond the blue line, and the other lines' ends that were on it)
   const ends=[],runs=[];
