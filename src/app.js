@@ -777,7 +777,8 @@ function moveLines(P,f){if(!f||!Array.isArray(f.pts)||f.pts.length<4)return P;co
     const dx=L[bk][0]-L[bk-1][0],dy=L[bk][1]-L[bk-1][1],l=Math.hypot(dx,dy)||1;
     // (beside the blue line, not off past one of its ends; a little way past, so the new line eases into the old)
     const sl=Math.hypot(L[bk][0]-L[bk-1][0],L[bk][1]-L[bk-1][1]);const beyond=(bk===1&&-bt*sl>2*lw)||(bk===L.length-1&&(bt-1)*sl>2*lw);return{d:bd,u:[dx/l,dy/l],q:bq,beyond};};
-  const R=3.5*lw,drop=new Uint8Array(P.length/2);let any=false;
+  // (how far off the old line may be: a few lead widths for a line drawn by hand; more when asked)
+  const R=Math.max(3.5,Math.min(15,+f.reach||0))*lw,drop=new Uint8Array(P.length/2);let any=false;
   for(let s=0;s<n;s++){const a=o[s],b=o[s+1]-1;const along=[];
     for(let i=a;i<=b;i++){const x=P[2*i],y=P[2*i+1],r=near(x,y);if(r.d>R||r.beyond){along.push(false);continue;}
       const i0=Math.max(a,i-2),i1=Math.min(b,i+2),tx=P[2*i1]-P[2*i0],ty=P[2*i1+1]-P[2*i0+1],tl=Math.hypot(tx,ty);
@@ -787,10 +788,10 @@ function moveLines(P,f){if(!f||!Array.isArray(f.pts)||f.pts.length<4)return P;co
       let len=0;for(let k=i+1;k<=j;k++)len+=Math.hypot(P[2*(a+k)]-P[2*(a+k-1)],P[2*(a+k)+1]-P[2*(a+k-1)+1]);
       if(len>=1.5*lw){for(let k=i;k<=j;k++)drop[a+k]=1;any=true;}i=j+1;}
     // (and between two such stretches of one line, where the blue line bows further off it, that part too)
-    let last=-1;for(let k=0;k<along.length;k++){if(!drop[a+k])continue;if(last>=0&&k>last+1){let ok=true;for(let m=last+1;m<k&&ok;m++){const r=near(P[2*(a+m)],P[2*(a+m)+1]);if(r.d>8*lw||r.beyond)ok=false;}
+    let last=-1;for(let k=0;k<along.length;k++){if(!drop[a+k])continue;if(last>=0&&k>last+1){let ok=true;for(let m=last+1;m<k&&ok;m++){const r=near(P[2*(a+m)],P[2*(a+m)+1]);if(r.d>Math.max(8*lw,R+lw)||r.beyond)ok=false;}
         if(ok)for(let m=last+1;m<k;m++)drop[a+m]=1;}last=k;}
     // (a short line between two joints mostly beside it goes whole, its end points too)
-    {let nd=0;for(let k=a;k<=b;k++)nd+=drop[k];if(nd>0&&nd<b-a+1&&nd>=0.6*(b-a+1)){let ok=true;for(let k=a;k<=b&&ok;k++)if(!drop[k]){const r=near(P[2*k],P[2*k+1]);if(r.d>8*lw||r.beyond)ok=false;}if(ok)for(let k=a;k<=b;k++)drop[k]=1;}}}
+    {let nd=0;for(let k=a;k<=b;k++)nd+=drop[k];if(nd>0&&nd<b-a+1&&nd>=0.6*(b-a+1)){let ok=true;for(let k=a;k<=b&&ok;k++)if(!drop[k]){const r=near(P[2*k],P[2*k+1]);if(r.d>Math.max(8*lw,R+lw)||r.beyond)ok=false;}if(ok)for(let k=a;k<=b;k++)drop[k]=1;}}}
   if(!any)return addPath(P,L0);
   // (the old line's ends where it carries on beyond the blue line, and the other lines' ends that were on it)
   const ends=[],runs=[];
