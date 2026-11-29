@@ -205,3 +205,10 @@ main{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
 .ruler-layer .rl-cur{stroke:#d2392c}
 #rulerBtn[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);font-weight:600}
 .ruler-read{font-family:var(--f-mono);font-size:.82rem;color:var(--muted);font-variant-numeric:tabular-nums}
+
+/* measuring tape: a dashed line with its length and angle, laid over everything and never part of the pattern */
+.measure-layer{position:absolute;left:0;top:0;z-index:4;cursor:crosshair;touch-action:none;overflow:visible}
+.measure-layer .ms-line{stroke:#e07800;fill:none}
+.measure-layer .ms-end{fill:#fff;stroke:#e07800}
+.measure-layer .ms-text{fill:#7a3d00;stroke:#fff;paint-order:stroke;font-family:var(--f-mono);font-weight:600}
+#measureBtn[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);font-weight:600}

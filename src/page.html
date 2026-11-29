@@ -131,6 +131,7 @@
         <button data-zoom="2" aria-pressed="false">200%</button>
         <button data-zoom="4" aria-pressed="false">400%</button>
       </div>
+      <button id="measureBtn" aria-pressed="false" title="Drag across the picture to measure a length and angle. Nothing is drawn on the pattern. Hold Shift for whole and half degrees; Esc to stop">Measure</button>
       <button id="rulerBtn" aria-pressed="false" title="Show inch marks along the top and left of the pattern, a light grid every inch, and where the pointer is">Ruler</button>
       <span class="ruler-read" id="rulerRead" hidden></span>
     </div>
@@ -138,6 +139,7 @@
       <div class="sample-tag" id="sampleTag">Example pattern · open or drop your own</div>
       <div class="stage"><img id="view" alt="Pattern preview"></div>
       <svg id="rulerLayer" class="ruler-layer" hidden aria-hidden="true"></svg>
+      <svg id="measureLayer" class="measure-layer" hidden aria-label="Measuring tape"></svg>
       <svg id="fixLayer" class="fix-layer" hidden aria-label="Junctions you can fix"></svg>
       <div id="cmpLayer" class="cmp-layer" hidden><img id="cmpImg" alt="Original pattern, on the left of the divider"><div class="cmp-bar" id="cmpBar"><span class="cmp-tag left">Original</span><span class="cmp-knob" aria-hidden="true"></span><span class="cmp-tag right">New</span></div></div>
       <div id="fixPop" class="fix-pop" role="dialog" aria-label="Fix this spot" hidden></div>
