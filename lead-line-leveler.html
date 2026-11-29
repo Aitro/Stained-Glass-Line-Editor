@@ -205,6 +205,16 @@ main{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
 
 /* the angle and length shown while a line is being drawn */
 .fix-layer .draw-ruler{fill:#3d1a66;stroke:#fff;paint-order:stroke;font-family:var(--f-mono);font-weight:600;pointer-events:none}
+
+/* ruler: inch marks in the page margin, a light inch grid, and the pointer's place */
+.ruler-layer{position:absolute;left:0;top:0;z-index:1;pointer-events:none;overflow:visible}
+.ruler-layer .rl-band{fill:rgba(255,255,255,.92)}
+.ruler-layer .rl-tick{stroke:#24509c}
+.ruler-layer .rl-grid{stroke:#24509c;opacity:.18}
+.ruler-layer .rl-num{fill:#24509c;font-family:var(--f-mono);font-weight:600}
+.ruler-layer .rl-cur{stroke:#d2392c}
+#rulerBtn[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);font-weight:600}
+.ruler-read{font-family:var(--f-mono);font-size:.82rem;color:var(--muted);font-variant-numeric:tabular-nums}
 </style>
 
 <div class="app">
@@ -326,10 +336,13 @@ main{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
         <button data-zoom="0.5" aria-pressed="false">50%</button>
         <button data-zoom="1" aria-pressed="false">100%</button>
       </div>
+      <button id="rulerBtn" aria-pressed="false" title="Show inch marks along the top and left of the pattern, a light grid every inch, and where the pointer is">Ruler</button>
+      <span class="ruler-read" id="rulerRead" hidden></span>
     </div>
     <div class="mat fit" id="mat">
       <div class="sample-tag" id="sampleTag">Example pattern · open or drop your own</div>
       <div class="stage"><img id="view" alt="Pattern preview"></div>
+      <svg id="rulerLayer" class="ruler-layer" hidden aria-hidden="true"></svg>
       <svg id="fixLayer" class="fix-layer" hidden aria-label="Junctions you can fix"></svg>
       <div id="cmpLayer" class="cmp-layer" hidden><img id="cmpImg" alt="Original pattern, on the left of the divider"><div class="cmp-bar" id="cmpBar"><span class="cmp-tag left">Original</span><span class="cmp-knob" aria-hidden="true"></span><span class="cmp-tag right">New</span></div></div>
       <div id="fixPop" class="fix-pop" role="dialog" aria-label="Fix this spot" hidden></div>
@@ -3963,7 +3976,7 @@ function showView(){const img=$('view');
   else if(S.view==='compare'){if(!S.strokes)return;if(!S.origPageURL){makeOrigPage(showView);return;}if(S.resultURL)img.src=S.resultURL;img.alt='Pattern with even line width';$('cmpImg').src=S.origPageURL;}
   else{if(S.resultURL)img.src=S.resultURL;img.alt='Pattern with even line width';}
   applyZoom();}
-function applyZoom(){requestAnimationFrame(()=>{placeFixLayer();placeCompare();});const mat=$('mat'),img=$('view');mat.classList.toggle('fit',S.zoom==='fit');
+function applyZoom(){requestAnimationFrame(()=>{placeFixLayer();placeCompare();drawRuler();});const mat=$('mat'),img=$('view');mat.classList.toggle('fit',S.zoom==='fit');
   if(S.zoom==='fit'){img.style.width='';img.style.height='';}
   else{const z=+S.zoom;img.onload=()=>{if(S.zoom!=='fit'){img.style.width=img.naturalWidth*z+'px';img.style.height=img.naturalHeight*z+'px';}};
     if(img.complete&&img.naturalWidth){img.style.width=img.naturalWidth*z+'px';img.style.height=img.naturalHeight*z+'px';}}}
@@ -4018,6 +4031,33 @@ function pageToWorkInternal(px,py){const geo=pageGeom();const ox=PAD*S.sx,oy=PAD
 function placeFixLayer(){const L=$('fixLayer'),img=$('view');if(L.hasAttribute('hidden')||!img.naturalWidth)return;
   L.style.left=img.offsetLeft+'px';L.style.top=img.offsetTop+'px';L.style.width=img.offsetWidth+'px';L.style.height=img.offsetHeight+'px';
   L.setAttribute('viewBox','0 0 '+img.naturalWidth+' '+img.naturalHeight);L.setAttribute('preserveAspectRatio','xMidYMid meet');}
+// ---- ruler: inch marks along the top and left of the pattern, a light grid every inch, and where the pointer is ----
+// The page is drawn at 300 px per inch with a quarter-inch margin, so the marks sit in that margin and count from the
+// pattern's top left corner.
+function drawRuler(){const R=$('rulerLayer'),img=$('view');
+  if(!S.ruler||!img.naturalWidth||!S.strokes||S.view==='original'){R.setAttribute('hidden','');$('rulerRead').hidden=true;return;}
+  R.removeAttribute('hidden');R.style.left=img.offsetLeft+'px';R.style.top=img.offsetTop+'px';R.style.width=img.offsetWidth+'px';R.style.height=img.offsetHeight+'px';
+  const W=img.naturalWidth,H=img.naturalHeight;R.setAttribute('viewBox','0 0 '+W+' '+H);R.setAttribute('preserveAspectRatio','xMidYMid meet');
+  const k=1/layerScale(),m=MARGIN_IN*OUT_PPI,ppi=OUT_PPI,wIn=(W-2*m)/ppi,hIn=(H-2*m)/ppi;let h='';
+  // (finer marks only where they would not run together on screen)
+  const step=ppi/8/k>=5?8:ppi/4/k>=5?4:ppi/2/k>=5?2:1;
+  h+=`<rect class="rl-band" x="0" y="0" width="${W}" height="${m}"/><rect class="rl-band" x="0" y="0" width="${m}" height="${H}"/>`;
+  for(let i=0;i<=Math.floor(wIn+1e-6)*step+(wIn%1>0?Math.floor((wIn%1)*step+1e-6):0);i++){const x=m+i*ppi/step,isIn=i%step===0,half=step>=2&&i%(step/2)===0;
+    const L=isIn?m*0.8:half?m*0.5:m*0.3;h+=`<line class="rl-tick" x1="${x}" y1="${m}" x2="${x}" y2="${m-L}" style="stroke-width:${(isIn?1.6:1)*k}px"/>`;
+    if(isIn){if(i>0&&x<W-m+1)h+=`<line class="rl-grid" x1="${x}" y1="${m}" x2="${x}" y2="${H-m}" style="stroke-width:${k}px"/>`;
+      h+=`<text class="rl-num" x="${x+3*k}" y="${m*0.45}" style="font-size:${Math.min(m*0.42,12*k)}px">${i/step}</text>`;}}
+  for(let i=0;i<=Math.floor(hIn+1e-6)*step+(hIn%1>0?Math.floor((hIn%1)*step+1e-6):0);i++){const y=m+i*ppi/step,isIn=i%step===0,half=step>=2&&i%(step/2)===0;
+    const L=isIn?m*0.8:half?m*0.5:m*0.3;h+=`<line class="rl-tick" x1="${m}" y1="${y}" x2="${m-L}" y2="${y}" style="stroke-width:${(isIn?1.6:1)*k}px"/>`;
+    if(isIn){if(i>0&&y<H-m+1)h+=`<line class="rl-grid" x1="${m}" y1="${y}" x2="${W-m}" y2="${y}" style="stroke-width:${k}px"/>`;
+      if(i>0)h+=`<text class="rl-num" x="${m*0.08}" y="${y-3*k}" style="font-size:${Math.min(m*0.42,12*k)}px">${i/step}</text>`;}}
+  h+=`<g id="rulerCursor"></g>`;R.innerHTML=h;}
+// (the pointer's place on the pattern, in inches from its top left corner, with guide lines out to both rulers)
+function rulerCursor(e){if(!S.ruler)return;const R=$('rulerLayer'),g=document.getElementById('rulerCursor'),img=$('view');if(!g||R.hasAttribute('hidden'))return;
+  const r=R.getBoundingClientRect(),sc=layerScale(),offx=(r.width-img.naturalWidth*sc)/2,offy=(r.height-img.naturalHeight*sc)/2,
+    px=(e.clientX-r.left-offx)/sc,py=(e.clientY-r.top-offy)/sc,m=MARGIN_IN*OUT_PPI,k=1/sc;
+  if(px<0||py<0||px>img.naturalWidth||py>img.naturalHeight){g.innerHTML='';$('rulerRead').hidden=true;return;}
+  g.innerHTML=`<line class="rl-cur" x1="${px}" y1="0" x2="${px}" y2="${m}" style="stroke-width:${2*k}px"/><line class="rl-cur" x1="0" y1="${py}" x2="${m}" y2="${py}" style="stroke-width:${2*k}px"/>`;
+  const rd=$('rulerRead');rd.hidden=false;rd.textContent=`${((px-m)/OUT_PPI).toFixed(2)} in across, ${((py-m)/OUT_PPI).toFixed(2)} in down`;}
 function layerScale(){const img=$('view');return img.naturalWidth?Math.min(img.offsetWidth/img.naturalWidth,img.offsetHeight/img.naturalHeight):1;}
 function fixAtJunction(J){return S.fixes.filter(f=>{const[x,y]=srcToWork(f.sx,f.sy);return Math.hypot(x-J.wx,y-J.wy)<8;});}
 function drawFixLayer(){const L=$('fixLayer');if(!S.fixMode||!S.strokes||S.view==='original'||S.view==='compare'){L.setAttribute('hidden','');return;}
@@ -4775,8 +4815,13 @@ $('fixClear').addEventListener('click',()=>{const n=S.fixes.length;if(!n)return;
   const pop=$('fixPop');pop.querySelector('[data-act="cancel"]').onclick=closeFixPop;pop.querySelector('[data-act="cancel"]').focus();
   pop.querySelector('[data-act="clear"]').onclick=()=>{const before=S.fixes;S.undo=S.undo||[];S.undo.push(JSON.stringify(S.fixes));S.fixes=[];saveFixes();closeFixPop();afterFixChange(before);$('fixClear').focus();};});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&S.areaPending&&!/^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test((e.target||{}).tagName||'')){e.preventDefault();applyPending();return;}if(e.key==='Enter'&&S.tidy&&!/^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test((e.target||{}).tagName||'')){e.preventDefault();applyTidy();return;}if(e.key!=='Escape')return;if(S.tidy){cancelTidy();return;}if(S.drawMode){press=null;setDrawMode(false);drawFixLayer();return;}if(S.symPending){cancelSym();return;}if(S.areaPending){cancelPending();return;}if(S.areaMode){setAreaMode(false);press=null;drawFixLayer();}if(S.mirrorPick){S.mirrorPick=null;S.fixSel=null;drawFixLayer();setStatus('Mirror cancelled');}if(!$('fixPop').hidden)closeFixPop();});
-$('view').addEventListener('load',()=>{placeFixLayer();drawFixLayer();});
-window.addEventListener('resize',()=>{placeFixLayer();});
+$('view').addEventListener('load',()=>{placeFixLayer();drawFixLayer();drawRuler();});
+window.addEventListener('resize',()=>{placeFixLayer();drawRuler();});
+$('rulerBtn').addEventListener('click',()=>{S.ruler=!S.ruler;$('rulerBtn').setAttribute('aria-pressed',String(S.ruler));try{localStorage.setItem('lll-ruler',S.ruler?'1':'');}catch(_){}drawRuler();});
+try{if(localStorage.getItem('lll-ruler')){S.ruler=true;$('rulerBtn').setAttribute('aria-pressed','true');}}catch(_){}
+// (the picture changes size when the panels round it open or close: the ruler follows it)
+try{new ResizeObserver(()=>drawRuler()).observe($('view'));}catch(_){}
+$('mat').addEventListener('pointermove',rulerCursor);$('mat').addEventListener('pointerleave',()=>{const g=document.getElementById('rulerCursor');if(g)g.innerHTML='';$('rulerRead').hidden=true;});
 
 // ---- controls ----
 const rerender=()=>{updateLabels();schedule(S.go&&S.mode==='drawn'?run:render,S.go&&S.mode==='drawn'?300:120);};

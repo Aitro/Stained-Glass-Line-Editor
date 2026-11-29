@@ -195,3 +195,13 @@ main{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
 
 /* the angle and length shown while a line is being drawn */
 .fix-layer .draw-ruler{fill:#3d1a66;stroke:#fff;paint-order:stroke;font-family:var(--f-mono);font-weight:600;pointer-events:none}
+
+/* ruler: inch marks in the page margin, a light inch grid, and the pointer's place */
+.ruler-layer{position:absolute;left:0;top:0;z-index:1;pointer-events:none;overflow:visible}
+.ruler-layer .rl-band{fill:rgba(255,255,255,.92)}
+.ruler-layer .rl-tick{stroke:#24509c}
+.ruler-layer .rl-grid{stroke:#24509c;opacity:.18}
+.ruler-layer .rl-num{fill:#24509c;font-family:var(--f-mono);font-weight:600}
+.ruler-layer .rl-cur{stroke:#d2392c}
+#rulerBtn[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);font-weight:600}
+.ruler-read{font-family:var(--f-mono);font-size:.82rem;color:var(--muted);font-variant-numeric:tabular-nums}
