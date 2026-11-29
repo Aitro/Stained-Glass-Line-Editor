@@ -520,6 +520,7 @@ function pointMenu(px,py){const[wx,wy]=pageToWorkInternal(px,py);const[sx,sy]=wo
   h+=`<button data-act="remove">Remove this line (between its joints)</button>`;
   h+=`<button data-act="joint" aria-pressed="${near.some(f=>f.mode==='joint')}">${near.some(f=>f.mode==='joint')?'Take away the dot here':'Add a dot here (drag it to bend the line between its joints; Smooth and Straighten stop at it)'}</button>`;
   h+=`<button data-act="mirror" aria-pressed="${near.some(f=>f.mode==='mirror')}">Mirror the matching line from the other side…</button>`;
+  h+=`<div class="row"><span class="row-label">Copy this line to the other side:</span><button data-copyside="lr">left ↔ right</button><button data-copyside="tb">top ↔ bottom</button></div>`;
   const areasHere=S.fixes.filter(f=>{if(f.mode!=='area')return false;const b=areaPageBox(f);return px>b[0]&&px<b[2]&&py>b[1]&&py<b[3];});
   if(areasHere.length)h+=`<button data-act="unarea">Remove the mirrored area here</button>`;
   h+=`<button data-act="auto" aria-pressed="${!near.length}">Automatic${near.length?(near.some(f=>PAGE_FIX.has(f.mode))?' (undo my changes here)':' (remove my fix)'):''}</button>`;
@@ -530,6 +531,10 @@ function pointMenu(px,py){const[wx,wy]=pageToWorkInternal(px,py);const[sx,sy]=wo
     S.fixes=S.fixes.filter(x=>!(near.includes(x)&&x.mode==='fillet'));S.fixes.push(f);saveFixes();closeFixPop();afterFixChange(before);});
   {const ua=$('fixPop').querySelector('[data-act="unarea"]');if(ua)ua.onclick=()=>{closeFixPop();S.undo=S.undo||[];S.undo.push(JSON.stringify(S.fixes));
     const before=S.fixes;S.fixes=S.fixes.filter(f=>!areasHere.includes(f));saveFixes();afterFixChange(before);};}
+  $('fixPop').querySelectorAll('[data-copyside]').forEach(bt=>bt.onclick=()=>{const f=copyToOtherSide(sx,sy,bt.dataset.copyside);closeFixPop();
+    if(!f){setStatus('Could not copy that line: click right on it.',false);return;}
+    const before=S.fixes.slice();S.undo=S.undo||[];S.undo.push(JSON.stringify(S.fixes));S.fixes.push(f);saveFixes();afterFixChange(before);
+    setStatus('Line copied to the other side',false);});
   $('fixPop').querySelector('[data-act="mirror"]').onclick=()=>{closeFixPop();S.mirrorPick={sx,sy,px,py,near};S.fixSel={pt:[px,py]};drawFixLayer();
     setStatus('Now click the line on the other side to copy (Esc to cancel)');};
   $('fixPop').querySelectorAll('[data-act]:not([data-act="mirror"]):not([data-act="unarea"])').forEach(bt=>bt.onclick=()=>{const act=bt.dataset.act;
@@ -546,6 +551,24 @@ function pointMenu(px,py){const[wx,wy]=pageToWorkInternal(px,py);const[sx,sy]=wo
       if((act==='smooth'||act==='straight')&&!changesLines(f)){S.undo.pop();closeFixPop();setStatus(act==='smooth'?'That stretch has nothing to smooth (a whole closed loop, or too short).':'That stretch cannot be straightened (a whole closed loop, or too short).',false);return;}
       S.fixes=S.fixes.filter(x=>!gone.includes(x));S.fixes.push(f);}
     saveFixes();closeFixPop();afterFixChange(before);}});}
+// (a copy of the stretch of line at a spot, flipped to the other side of the pattern: across its upright centre line
+// for left-right, kept at the same height, or across its level centre line for top-bottom, kept at the same place
+// across; each end is then run on or cut back, along the line, to meet the line it reaches there. It is added as a
+// line drawn exactly, so nothing else moves)
+function copyToOtherSide(sx,sy,flip){if(!S.strokes)return null;const lw=Math.max(2,widthIn()*S.workPPI),[tx,ty]=outPos(...srcToWork(sx,sy)),P=S.strokes,o=S.offs;
+  let bs=-1,bi=-1,bd=3*lw;for(let s=0;s+1<o.length;s++)for(let j=o[s];j<o[s+1];j++){const d=Math.hypot(P[2*j]-tx,P[2*j+1]-ty);if(d<bd){bd=d;bs=s;bi=j;}}
+  if(bs<0)return null;const[i0,i1]=stretchTools(P,o,lw).piece(bs,bi);
+  let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;for(let i=0;i<P.length;i+=2){x0=Math.min(x0,P[i]);x1=Math.max(x1,P[i]);y0=Math.min(y0,P[i+1]);y1=Math.max(y1,P[i+1]);}
+  const cx=(x0+x1)/2,cy=(y0+y1)/2,L=[];for(let j=i0;j<=i1;j++)L.push(flip==='tb'?[P[2*j],2*cy-P[2*j+1]]:[2*cx-P[2*j],P[2*j+1]]);
+  if(L.length<2)return null;
+  // (an end's meeting point: the nearest place, either way along the line from that end, where it crosses another line)
+  const meet=(e,u)=>{let best=null,bk=4*lw;for(let s=0;s+1<o.length;s++)for(let j=o[s]+1;j<o[s+1];j++){const ax=P[2*j-2],ay=P[2*j-1],ex=P[2*j]-ax,ey=P[2*j+1]-ay,den=u[0]*ey-u[1]*ex;if(Math.abs(den)<1e-9)continue;
+      const wx=ax-e[0],wy=ay-e[1],k=(wx*ey-wy*ex)/den,m=(wx*u[1]-wy*u[0])/den;if(m>=0&&m<=1&&Math.abs(k)<bk){bk=Math.abs(k);best=[e[0]+k*u[0],e[1]+k*u[1]];}}return best;};
+  const dirAt=(a,b)=>{const dx=a[0]-b[0],dy=a[1]-b[1],d=Math.hypot(dx,dy)||1;return[dx/d,dy/d];};
+  const back=k=>{let i=k===0?0:L.length-1,st=k===0?1:-1,j=i;while(j+st>=0&&j+st<L.length&&Math.hypot(L[j][0]-L[i][0],L[j][1]-L[i][1])<1.5*lw)j+=st;return L[j];};
+  for(const k of[0,L.length-1]){const q=meet(L[k],dirAt(L[k],back(k)));if(q)L[k]=q;}
+  const geo=pageGeom(),pts=[];for(const q of L){const g=geo.map(q[0],q[1]),w=pageToWorkInternal(g[0],g[1]),r=workToSrc(w[0],w[1]);pts.push(r[0],r[1]);}
+  return{mode:'add',pts};}
 // (which stretch of which line a spot is on, as a key, in the lines as they are now)
 function stretchAt(sx,sy){if(!S.strokes)return'';const lw=Math.max(2,widthIn()*S.workPPI),[tx,ty]=outPos(...srcToWork(sx,sy)),P=S.strokes,o=S.offs;let bs=-1,bi=-1,bd=3*lw;
   for(let s=0;s+1<o.length;s++)for(let j=o[s];j<o[s+1];j++){const d=Math.hypot(P[2*j]-tx,P[2*j+1]-ty);if(d<bd){bd=d;bs=s;bi=j;}}
@@ -929,7 +952,7 @@ $('fixLayer').addEventListener('pointerdown',e=>{if(e.button!==0)return;const[px
   if(S.areaPending){const f=S.areaPending,poly=areaSrcPoly(f,-1),g=gripAt(poly);if(inPoly(poly,px,py)||Math.hypot(g[0]-px,g[1]-py)<14/sc){closeFixPop();
       press={grip:f,pending:true,px,py,x0:e.clientX,y0:e.clientY,d:[0,0],dragging:false};$('fixLayer').setPointerCapture(e.pointerId);return;}}
   if(S.penMode){closeFixPop();S.penMarks.push({c:S.penMode,pts:[[px,py]]});press={pen:true};$('fixLayer').setPointerCapture(e.pointerId);drawPen();return;}
-  if(S.drawMode){closeFixPop();S.drawLine={a:snapEnd(px,py),b:null};press={draw:true,x0:e.clientX,y0:e.clientY};$('fixLayer').setPointerCapture(e.pointerId);return;}
+  if(S.drawMode){closeFixPop();S.drawLine={a:snapEnd(px,py,e.altKey),b:null};press={draw:true,x0:e.clientX,y0:e.clientY};$('fixLayer').setPointerCapture(e.pointerId);return;}
   if(S.areaMode){if(S.areaPending)cancelPending();closeFixPop();press={area:true,px,py,x0:e.clientX,y0:e.clientY,dragging:false};$('fixLayer').setPointerCapture(e.pointerId);return;}
   {const af=S.fixes.filter(f=>f.mode==='area');for(let i=0;i<af.length;i++){const g=gripAt(areaSrcPoly(af[i],i));if(Math.hypot(g[0]-px,g[1]-py)<14/sc){closeFixPop();
       press={grip:af[i],px,py,x0:e.clientX,y0:e.clientY,d:[0,0],dragging:false};$('fixLayer').setPointerCapture(e.pointerId);return;}}}
@@ -980,7 +1003,9 @@ function seamDots(b,k,f,d){if(!S.strokes||!S.offs)return'';const geo=pageGeom(),
   return h;}
 // (hovering shows what a click or drag will take: the dot of a joint, or the one stretch of line between its joints)
 let hoverRaf=0;
-function showHover(px,py){const L=$('fixLayer'),old=L.querySelector('#hoverMark');if(old)old.remove();if(!S.fixMode||S.areaMode||S.drawMode||S.penMode||!S.strokes||press)return;
+function showHover(px,py,alt){const L=$('fixLayer'),old=L.querySelector('#hoverMark');if(old)old.remove();
+  if(S.fixMode&&S.drawMode&&S.strokes&&!press){const q=snapEnd(px,py,alt);if(q.snap)L.insertAdjacentHTML('beforeend',`<g id="hoverMark" pointer-events="none">${snapMarkup(q,1/layerScale())}</g>`);return;}
+  if(!S.fixMode||S.areaMode||S.drawMode||S.penMode||!S.strokes||press)return;
   const sc=layerScale(),k=1/sc,geo=pageGeom();let h='';
   let bj=-1,bd=7/sc;S.junctions.forEach((J,i)=>{const p=jPage(J);const d=Math.hypot(p[0]-px,p[1]-py);if(d<bd){bd=d;bj=i;}});
   const dot=dotAt(px,py,8/sc);
@@ -993,11 +1018,11 @@ function showHover(px,py){const L=$('fixLayer'),old=L.querySelector('#hoverMark'
       h=`<path d="${d}" fill="none" stroke="var(--fix)" stroke-width="${7*k}" stroke-linecap="round" opacity=".45"/>`;}}
   if(h)L.insertAdjacentHTML('beforeend',`<g id="hoverMark" pointer-events="none">${h}</g>`);}
 $('fixLayer').addEventListener('pointerleave',()=>{const m=$('fixLayer').querySelector('#hoverMark');if(m)m.remove();});
-$('fixLayer').addEventListener('pointermove',e=>{if(!press){if(e.pointerType==='mouse'){const[px,py]=layerPoint(e);cancelAnimationFrame(hoverRaf);hoverRaf=requestAnimationFrame(()=>showHover(px,py));}return;}
+$('fixLayer').addEventListener('pointermove',e=>{if(!press){if(e.pointerType==='mouse'){const[px,py]=layerPoint(e);cancelAnimationFrame(hoverRaf);const alt=e.altKey;hoverRaf=requestAnimationFrame(()=>showHover(px,py,alt));}return;}
   if(press.sym){const[px,py]=layerPoint(e),geo=pageGeom(),A=symAxisOf(S.symPending);if(!A)return;const[wx,wy]=unrotVec((px-press.px)/geo.k,(py-press.py)/geo.k);
     press.off=wx*A.u[1]-wy*A.u[0];press.dragging=true;drawFixLayer();return;}
   if(press.pen){const[px,py]=layerPoint(e),m=S.penMarks[S.penMarks.length-1],l=m.pts[m.pts.length-1];if(Math.hypot(px-l[0],py-l[1])>=1.5/layerScale()){m.pts.push([px,py]);drawPen();}return;}
-  if(press.draw){const[px,py]=layerPoint(e);S.drawLine.b=drawEnd(S.drawLine.a,px,py,e.shiftKey);drawFixLayer();return;}
+  if(press.draw){const[px,py]=layerPoint(e);S.drawLine.b=drawEnd(S.drawLine.a,px,py,e.shiftKey,e.altKey);drawFixLayer();return;}
   if(press.grip){const[px,py]=layerPoint(e);press.d=[px-press.px,py-press.py];if(Math.hypot(e.clientX-press.x0,e.clientY-press.y0)>=3)press.dragging=true;drawFixLayer();return;}
   if(press.area){if(Math.hypot(e.clientX-press.x0,e.clientY-press.y0)>=5)press.dragging=true;if(!press.dragging)return;const[px,py]=layerPoint(e);drawFixLayer();$('fixLayer').insertAdjacentHTML('beforeend',areaPreview(px,py));return;}
   if(!press.dragging){if(Math.hypot(e.clientX-press.x0,e.clientY-press.y0)<5||(press.j<0&&!press.q))return;press.dragging=true;closeFixPop();}
@@ -1110,7 +1135,7 @@ function addedLines(){const geo=pageGeom(),P=(x,y)=>{const q=outPos(x,y);return 
   return out;}
 function addedLinesMarkup(k){let h='';for(const L of addedLines())h+=`<line class="added-line ${L.kind}" x1="${L.a[0]}" y1="${L.a[1]}" x2="${L.b[0]}" y2="${L.b[1]}" style="stroke-width:${3*k}px;stroke-dasharray:${8*k} ${5*k}"/>`;
   if(S.drawLine&&S.drawLine.b){const d=S.drawLine;h+=`<line class="added-line hand drawing" x1="${d.a[0]}" y1="${d.a[1]}" x2="${d.b[0]}" y2="${d.b[1]}" style="stroke-width:${4*k}px"/>`+
-    [d.a,d.b].map(q=>`<circle class="draw-end${q.snap?' snap':''}" cx="${q[0]}" cy="${q[1]}" r="${6*k}" style="stroke-width:${2*k}px"/>`).join('')+
+    [d.a,d.b].map(q=>snapMarkup(q,k)+`<circle class="draw-end${q.snap?' snap':''}" cx="${q[0]}" cy="${q[1]}" r="${6*k}" style="stroke-width:${2*k}px"/>`).join('')+
     // (the line's angle and length, beside its far end)
     `<text class="draw-ruler" x="${d.b[0]+12*k}" y="${d.b[1]-12*k}" style="font-size:${15*k}px;stroke-width:${4*k}px">${fmtAngle(lineAngle(d.a,d.b))}  ${lineInches(d.a,d.b).toFixed(2)} in</text>`;}
   return h;}
@@ -1122,8 +1147,8 @@ function addedLineMenu(L,px,py){S.fixSel={pt:[px,py]};drawFixLayer();
   const pop=$('fixPop');pop.querySelector('[data-act="rm"]').onclick=()=>{if(L.fix.mode==='move'){S.undo=S.undo||[];S.undo.push(JSON.stringify(S.fixes));const before=S.fixes.slice();S.fixes=S.fixes.filter(f=>f!==L.fix);saveFixes();closeFixPop();afterFixChange(before);return;}changeFixes(()=>{S.fixes=S.fixes.filter(f=>f!==L.fix);});};
   pop.querySelector('[data-act="other"]').onclick=()=>{const q=nearestStroke(px,py,30/layerScale());if(q)pointMenu(q[0],q[1]);else closeFixPop();};}
 // (drawing: drag from one point to another; an end near a line snaps onto it)
-function setDrawMode(on){if(on&&S.penMode)setPen(null);S.drawMode=on;S.drawLine=null;$('fixDraw').setAttribute('aria-pressed',String(on));$('drawAngleWrap').hidden=!on;$('fixLayer').classList.toggle('picking-area',on);
-  $('fixHelp').textContent=on?'Drag from one line to another to add a straight lead line; its angle and length show as you drag (0° level, positive rising to the right). Hold Shift to keep to whole and half degrees, or type an angle to draw at exactly that angle. Ends near a line snap onto it (Esc to stop).':'Click a dot or a line to choose how it should look, or drag it to reshape it. To bend a line at a spot of your own, click the line and choose Add a dot here, then drag the dot.';}
+function setDrawMode(on){if(on&&S.penMode)setPen(null);S.drawMode=on;S.drawLine=null;$('fixDraw').setAttribute('aria-pressed',String(on));$('drawAngleWrap').hidden=!on;$('drawSnapWrap').hidden=!on;$('fixLayer').classList.toggle('picking-area',on);
+  $('fixHelp').textContent=on?'Drag from one line to another to add a straight lead line; its angle and length show as you drag (0° level, positive rising to the right). Hold Shift to keep to whole and half degrees, or type an angle to draw at exactly that angle. With Snap to lines ticked, an end close to a line lands exactly on it, and on a joint or a line\'s end when one is close (a ring shows where it will land); hold Alt to draw free for a moment (Esc to stop).':'Click a dot or a line to choose how it should look, or drag it to reshape it. To bend a line at a spot of your own, click the line and choose Add a dot here, then drag the dot.';}
 // (a line's angle on the page: 0° level, counting up anticlockwise, so a line rising to the right is positive and one
 // falling to the right negative; upright is 90°)
 function lineAngle(a,b){let t=Math.atan2(-(b[1]-a[1]),b[0]-a[0])*180/Math.PI;if(t>90)t-=180;if(t<=-90)t+=180;return t;}
@@ -1137,12 +1162,25 @@ function rayToStroke(a,u,b,lim){const pts=S.strokes,o=S.offs,geo=pageGeom();let 
   return best;}
 // (the far end of a line being drawn: free, snapped to the nearest line; or held to an angle (typed in, or the
 // nearest half degree with Shift) and then run on or cut back to meet the line it reaches)
-function drawEnd(a,px,py,shift){const typed=parseFloat($('drawAngle').value);let t=isFinite(typed)?typed:shift?Math.round(lineAngle(a,[px,py])*2)/2:null;
-  if(t===null)return snapEnd(px,py);
+function drawEnd(a,px,py,shift,free){const typed=parseFloat($('drawAngle').value);let t=isFinite(typed)?typed:shift?Math.round(lineAngle(a,[px,py])*2)/2:null;
+  if(t===null)return snapEnd(px,py,free);
   let u=[Math.cos(t*Math.PI/180),-Math.sin(t*Math.PI/180)];if((px-a[0])*u[0]+(py-a[1])*u[1]<0)u=[-u[0],-u[1]];
   const k=Math.max(0,(px-a[0])*u[0]+(py-a[1])*u[1]),b=[a[0]+k*u[0],a[1]+k*u[1]];
-  const h=rayToStroke(a,u,b,14/layerScale());if(h){const r=[h[0],h[1]];r.snap=true;return r;}return b;}
-function snapEnd(px,py){const q=nearestStroke(px,py,14/layerScale());if(q){const r=[q[0],q[1]];r.snap=true;return r;}return[px,py];}
+  const h=!free&&snapOn()&&rayToStroke(a,u,b,18/layerScale());if(h){const r=[h[0],h[1]];r.snap=true;return r;}return b;}
+// (snapping, when Snap to lines is ticked: a joint or a line's end close by comes first, else the nearest point on the
+// middle of a line; Alt held down draws free for that moment)
+function snapOn(){return $('drawSnap').checked;}
+function snapEnd(px,py,free){if(free||!snapOn()||!S.strokes)return[px,py];const sc=layerScale(),R=18/sc,P=S.strokes,o=S.offs,geo=pageGeom();
+  let best=null,bd=11/sc;(S.junctions||[]).forEach(J=>{const p=jPage(J),d=Math.hypot(p[0]-px,p[1]-py);if(d<bd){bd=d;best=p;}});
+  for(let s=0;s+1<o.length;s++)for(const j of[o[s],o[s+1]-1]){const p=geo.map(P[2*j],P[2*j+1]),d=Math.hypot(p[0]-px,p[1]-py);if(d<bd){bd=d;best=p;}}
+  if(best){const r=[best[0],best[1]];r.snap='joint';return r;}
+  bd=R;for(let s=0;s+1<o.length;s++){let prev=null;for(let j=o[s];j<o[s+1];j++){const q=geo.map(P[2*j],P[2*j+1]);
+      if(prev){const ex=q[0]-prev[0],ey=q[1]-prev[1],l2=ex*ex+ey*ey;let t=l2>1e-9?((px-prev[0])*ex+(py-prev[1])*ey)/l2:0;t=Math.max(0,Math.min(1,t));
+        const x=prev[0]+t*ex,y=prev[1]+t*ey,d=Math.hypot(x-px,y-py);if(d<bd){bd=d;best=[x,y];}}prev=q;}}
+  if(best){const r=[best[0],best[1]];r.snap='line';return r;}return[px,py];}
+function snapMarkup(q,k){return q&&q.snap?`<circle class="snap-mark ${q.snap}" cx="${q[0]}" cy="${q[1]}" r="${(q.snap==='joint'?11:8)*k}" style="stroke-width:${2.5*k}px"/>`:'';}
+try{const v=localStorage.getItem('lll-drawSnap');if(v!==null)$('drawSnap').checked=v==='1';}catch(e){}
+$('drawSnap').addEventListener('change',()=>{try{localStorage.setItem('lll-drawSnap',$('drawSnap').checked?'1':'0');}catch(e){}});
 $('fixDraw').addEventListener('click',()=>{closeFixPop();setAreaMode(false);S.symPending=null;setDrawMode(!S.drawMode);drawFixLayer();});
 
 // ---- checking the pieces for glass cutting ----

@@ -152,6 +152,7 @@
       <button id="fixTidy" title="Straighten every nearly straight line and smooth every nearly smooth curve, after you check them">Tidy all lines…</button>
       <button id="fixDraw" aria-pressed="false" title="Drag from one line to another to add a straight lead line">Draw a line</button>
       <label class="fix-reach" id="drawAngleWrap" hidden title="Type an angle to draw every line at exactly that angle (0 is level, 90 upright, positive rises to the right). Leave it empty to draw freely; hold Shift to keep to whole and half degrees">Angle <input id="drawAngle" class="inline-num" type="number" step="0.5" min="-90" max="90" placeholder="free" style="width:70px">°</label>
+      <label class="fix-reach" id="drawSnapWrap" hidden title="Ends close to a line land exactly on it (on a joint or line end when one is close). Hold Alt to draw free for a moment"><input type="checkbox" id="drawSnap" checked> Snap to lines</label>
       <button id="fixSym" title="Copy one half of the pattern onto the other, flipped, so both sides match">Make symmetric…</button>
       <button id="penPurple" aria-pressed="false" title="Highlighter: paint over lines that should not be there, then Apply marks">Highlight to remove</button>
       <button id="penBlue" aria-pressed="false" title="Blue pen: draw where a line should be (it need not be exact: the tool looks for the lead in your picture along it), then Apply marks">Draw where a line goes</button>

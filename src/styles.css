@@ -165,6 +165,8 @@ main{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
 .fix-layer .added-line.drawing{stroke-dasharray:none;opacity:.75}
 .fix-layer .draw-end{fill:#fff;stroke:#7b3fbf}
 .fix-layer .draw-end.snap{fill:#7b3fbf}
+.fix-layer .snap-mark{fill:none;stroke:#e0218a}
+.fix-layer .snap-mark.joint{stroke:#e0218a;stroke-dasharray:none}
 /* before and after: the original on the left of a draggable divider */
 .cmp-layer{position:absolute;left:0;top:0;z-index:2;cursor:ew-resize;touch-action:none}
 .cmp-layer img{position:absolute;display:block;background:#fff;pointer-events:none;user-select:none}
