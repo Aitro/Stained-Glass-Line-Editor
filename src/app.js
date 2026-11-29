@@ -471,10 +471,16 @@ function junctionMenu(i){const J=S.junctions[i];if(!J)return;S.fixSel={j:i};draw
   h+=`<button data-act="round" aria-pressed="${has('round')}">Make it a smooth curve</button>`;
   const jf=S.fixes.filter(f=>f.mode==='fillet'&&(()=>{const[x,y]=srcToWork(f.sx,f.sy);return Math.hypot(x-J.wx,y-J.wy)<20;})());
   if(J.arms.length===2){const FSEL=z=>jf.some(f=>f.size===z);h+=`<div class="row"><span class="row-label">Rounded corner:</span>${["small","medium","large"].map(z=>`<button data-fillet="${z}" aria-pressed="${FSEL(z)}">${z}</button>`).join("")}</div>`;}
+  // (more lines: each corner between two neighbouring lines can be rounded on its own)
+  const corners=[];if(J.arms.length>=3){const ord=J.arms.map((a,i)=>[((a%360)+360)%360,i]).sort((p,q)=>p[0]-q[0]);
+    for(let k=0;k<ord.length;k++){const[a1,i1]=ord[k],[a2,i2]=ord[(k+1)%ord.length],g=((a2-a1)+360)%360;if(g>=175)continue;corners.push({i1,i2,mid:(a1+g/2)*Math.PI/180});}
+    corners.forEach((c,ci)=>{h+=`<div class="row"><span class="row-label">Round the corner ${sw(c.i1)}${sw(c.i2)}:</span>${["small","medium","large"].map(z=>`<button data-fillet="${z}" data-corner="${ci}">${z}</button>`).join("")}</div>`;});}
   h+=`<button data-act="auto" aria-pressed="${!here.length&&!jf.length}">Automatic${here.length||jf.length?' (remove my fix)':''}</button>`;
   const p=jPage(J);openFixPop(h,p[0],p[1]);
   const [sx,sy]=workToSrc(J.wx,J.wy);
-  $('fixPop').querySelectorAll('[data-fillet]').forEach(bt=>bt.onclick=()=>{const f={sx,sy,mode:'fillet',size:bt.dataset.fillet};
+  $('fixPop').querySelectorAll('[data-fillet]').forEach(bt=>bt.onclick=()=>{let f={sx,sy,mode:'fillet',size:bt.dataset.fillet};
+    // (a corner of a joint of more lines: kept as a spot just inside that corner, so the right two lines are rounded)
+    if(bt.dataset.corner!==undefined){const c=corners[+bt.dataset.corner],lw=Math.max(2,widthIn()*S.workPPI),q=workToSrc(J.wx+Math.cos(c.mid)*0.8*lw,J.wy+Math.sin(c.mid)*0.8*lw);f={sx:q[0],sy:q[1],mode:'fillet',size:bt.dataset.fillet};}
     if(!changesLines(f)){closeFixPop();setStatus('Could not round this corner: the two lines here are too short.',false);return;}
     const before=S.fixes.slice();S.undo=S.undo||[];S.undo.push(JSON.stringify(S.fixes));
     S.fixes=S.fixes.filter(x=>!jf.includes(x));S.fixes.push(f);saveFixes();closeFixPop();afterFixChange(before);});
@@ -738,7 +744,24 @@ function applyOneFillet(P,offs,m){const n=offs.length-1,lw=Math.max(2,widthIn()*
   // the two sides of the corner, each a run of [index, distance from the corner] going away from it
   let sides=null;
   {const ends=[];for(let s=0;s<n;s++){const a=offs[s],b=offs[s+1];if(b-a<3)continue;for(const e of[a,b-1])if(Math.hypot(P[2*e]-tx,P[2*e+1]-ty)<1.5*lw)ends.push([s,e,e===a?1:-1]);}
-    if(ends.length===2&&(ends[0][0]!==ends[1][0]||ends[0][1]!==ends[1][1]))sides=ends.map(([s,e,d])=>({s,run:arcFrom(s,e,d)}));}
+    if(ends.length===2&&(ends[0][0]!==ends[1][0]||ends[0][1]!==ends[1][1]))sides=ends.map(([s,e,d])=>({s,run:arcFrom(s,e,d)}));
+    // (three or more lines meeting: the corner between the two lines either side of the spot clicked, or, clicked right on
+    // the joint, the sharpest one; the other lines are carried on to meet the rounded corner)
+    else{// (a line running on through the joint counts as two lines, one each way)
+      const J=ends.slice(),endS=new Set(ends.map(q=>q[0]));
+      for(let s=0;s<n;s++){if(endS.has(s))continue;const a=offs[s],b=offs[s+1];let bj=-1,bd=1.5*lw;for(let j=a+1;j<b-1;j++){const d=Math.hypot(P[2*j]-tx,P[2*j+1]-ty);if(d<bd){bd=d;bj=j;}}
+        if(bj>=0)J.push([s,bj,-1],[s,bj,1]);}
+      if(J.length>=3&&ends.length>=1){const ends2=J;
+      const cx=ends2.reduce((a,q)=>a+P[2*q[1]],0)/ends2.length,cy=ends2.reduce((a,q)=>a+P[2*q[1]+1],0)/ends2.length;
+      const arms=ends2.map(([s,e,d])=>{const r=arcFrom(s,e,d),q=r.find(z=>z[1]>=1.5*lw)||r[r.length-1];return{s,e,d,run:r,ang:Math.atan2(P[2*q[0]+1]-cy,P[2*q[0]]-cx)};}).sort((a,b)=>a.ang-b.ang);
+      const gap=i=>{const a=arms[i].ang,b=arms[(i+1)%arms.length].ang;return((b-a)%(2*Math.PI)+2*Math.PI)%(2*Math.PI);};
+      let pick=-1;const vx=tx-cx,vy=ty-cy;
+      if(Math.hypot(vx,vy)>0.2*lw){const va=Math.atan2(vy,vx);for(let i=0;i<arms.length;i++){const a=arms[i].ang,t=((va-a)%(2*Math.PI)+2*Math.PI)%(2*Math.PI);if(t<gap(i)){pick=i;break;}}}
+      if(pick<0){let bg=Infinity;for(let i=0;i<arms.length;i++)if(gap(i)<bg){bg=gap(i);pick=i;}}
+      const A1=arms[pick],A2=arms[(pick+1)%arms.length];if(gap(pick)<Math.PI*0.97){sides=[A1,A2].map(a=>({s:a.s,run:a.run}));
+        // (another line's end is run on to the rounded corner; a line running through is carried by the corner itself)
+        sides.others=arms.filter(a=>a!==A1&&a!==A2&&a.s!==A1.s&&a.s!==A2.s&&(a.e===offs[a.s]||a.e===offs[a.s+1]-1));
+        sides.through=arms.find(a=>a!==A1&&a!==A2&&(a.s===A1.s||a.s===A2.s));}}}}
   // (only a real corner: the line turns at least 30 degrees there)
   if(!sides){let bs=-1,bi=-1,bt=1-Math.cos(30*Math.PI/180);const lim=3*lw;
     for(let s=0;s<n;s++){const a=offs[s],b=offs[s+1];for(let j=a+1;j<b-1;j++){if(Math.hypot(P[2*j]-tx,P[2*j+1]-ty)>lim)continue;
@@ -750,7 +773,15 @@ function applyOneFillet(P,offs,m){const n=offs.length-1,lw=Math.max(2,widthIn()*
   const at=run=>{for(let k=1;k<run.length;k++)if(run[k][1]>=R){const[j0,l0]=run[k-1],[j1,l1]=run[k],f=(R-l0)/((l1-l0)||1);return[P[2*j0]+(P[2*j1]-P[2*j0])*f,P[2*j0+1]+(P[2*j1+1]-P[2*j0+1])*f];}};
   const A=at(sides[0].run),B=at(sides[1].run);if(!A||!B)return moved;
   const bz=u=>[(1-u)*(1-u)*A[0]+2*u*(1-u)*C[0]+u*u*B[0],(1-u)*(1-u)*A[1]+2*u*(1-u)*C[1]+u*u*B[1]];
-  sides.forEach((sd,k)=>{for(const[j,l]of sd.run){if(l>=R)break;const u=k===0?0.5*(1-l/R):1-0.5*(1-l/R),q=bz(u);P[2*j]=q[0];P[2*j+1]=q[1];}moved.add(sd.s);});
+  // (each other line at the joint: run on, the way it heads, to where it meets the rounded corner)
+  const others=(sides.others||[]).map(o=>{const q=o.run.find(z=>z[1]>=2*lw)||o.run[o.run.length-1],ex=P[2*o.e],ey=P[2*o.e+1],dx=ex-P[2*q[0]],dy=ey-P[2*q[0]+1],dl=Math.hypot(dx,dy)||1;return{o,ex,ey,ux:dx/dl,uy:dy/dl};});
+  // (a line running on through the joint, past the corner: the joint itself goes to where that line, held straight,
+  // meets the rounded corner, so it carries on without a kink)
+  let um=0.5;if(sides.through){const t=sides.through,q=t.run.find(z=>z[1]>=2*lw)||t.run[t.run.length-1],ex=P[2*t.e],ey=P[2*t.e+1],dx=ex-P[2*q[0]],dy=ey-P[2*q[0]+1],dl=Math.hypot(dx,dy)||1;
+    let bd=Infinity;for(let i=5;i<=195;i++){const z=bz(i/200),d=Math.abs((z[0]-ex)*dy/dl-(z[1]-ey)*dx/dl);if(d<bd){bd=d;um=i/200;}}}
+  sides.forEach((sd,k)=>{for(const[j,l]of sd.run){if(l>=R)break;const u=k===0?um*(1-l/R):um+(1-um)*(l/R),q=bz(u);P[2*j]=q[0];P[2*j+1]=q[1];}moved.add(sd.s);});
+  for(const{o,ex,ey,ux,uy}of others){let best=null,bd=Infinity;for(let i=0;i<=200;i++){const q=bz(i/200),d=Math.abs((q[0]-ex)*uy-(q[1]-ey)*ux);if(d<bd){bd=d;best=q;}}
+    if(best&&bd<lw){P[2*o.e]=best[0];P[2*o.e+1]=best[1];moved.add(o.s);}}
   return moved;}
 // ---- mirroring an area ----
 // An area fix is a box, kept as two corners in the source picture's pixels. The worker replaces the picture
@@ -1167,7 +1198,8 @@ window.addEventListener('resize',()=>{placeFixLayer();drawRuler();});
 $('rulerBtn').addEventListener('click',()=>{S.ruler=!S.ruler;$('rulerBtn').setAttribute('aria-pressed',String(S.ruler));try{localStorage.setItem('lll-ruler',S.ruler?'1':'');}catch(_){}drawRuler();});
 try{if(localStorage.getItem('lll-ruler')){S.ruler=true;$('rulerBtn').setAttribute('aria-pressed','true');}}catch(_){}
 // (the picture changes size when the panels round it open or close: the ruler follows it)
-try{new ResizeObserver(()=>drawRuler()).observe($('view'));}catch(_){}
+// (and the fix marks are drawn again at their size on screen)
+try{let rq=0;new ResizeObserver(()=>{drawRuler();if(rq)return;rq=requestAnimationFrame(()=>{rq=0;if(S.fixMode)drawFixLayer();});}).observe($('view'));}catch(_){}
 $('mat').addEventListener('pointermove',rulerCursor);$('mat').addEventListener('pointerleave',()=>{const g=document.getElementById('rulerCursor');if(g)g.innerHTML='';$('rulerRead').hidden=true;});
 
 // ---- controls ----
@@ -1207,8 +1239,16 @@ $('exactShapes').addEventListener('change',()=>{$('squareUp').disabled=!$('exact
 $('squareUp').addEventListener('change',()=>schedule(run,0));
 document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>{S.view=b.dataset.view;
   document.querySelectorAll('[data-view]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));showView();}));
-document.querySelectorAll('[data-zoom]').forEach(b=>b.addEventListener('click',()=>{S.zoom=b.dataset.zoom;
-  document.querySelectorAll('[data-zoom]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));applyZoom();}));
+// (zooming keeps the same spot in the middle of the view)
+function setZoom(z){const mat=$('mat'),img=$('view'),r=img.getBoundingClientRect(),mr=mat.getBoundingClientRect();
+  const fx=r.width?(mr.left+mr.width/2-r.left)/r.width:0.5,fy=r.height?(mr.top+mr.height/2-r.top)/r.height:0.5;
+  S.zoom=z;document.querySelectorAll('[data-zoom]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.zoom===String(z))));applyZoom();
+  if(z!=='fit')requestAnimationFrame(()=>requestAnimationFrame(()=>{const r2=img.getBoundingClientRect(),m2=mat.getBoundingClientRect();
+    mat.scrollLeft+=r2.left+Math.max(0,Math.min(1,fx))*r2.width-(m2.left+m2.width/2);mat.scrollTop+=r2.top+Math.max(0,Math.min(1,fy))*r2.height-(m2.top+m2.height/2);}));}
+document.querySelectorAll('[data-zoom]').forEach(b=>b.addEventListener('click',()=>setZoom(b.dataset.zoom)));
+// (Ctrl and the mouse wheel zoom in and out a step)
+$('mat').addEventListener('wheel',e=>{if(!e.ctrlKey)return;e.preventDefault();const steps=['fit','0.5','1','2','4'],i=Math.max(0,steps.indexOf(String(S.zoom)));
+  const j=Math.max(0,Math.min(steps.length-1,i+(e.deltaY<0?1:-1)));if(j!==i)setZoom(steps[j]);},{passive:false});
 
 // ---- PDF patterns: a page is drawn at a known resolution with pdf.js (loaded the first time a PDF is opened), and
 // the pattern's size comes from the page itself, so it opens at the size it prints at.
