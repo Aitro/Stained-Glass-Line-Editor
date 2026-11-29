@@ -768,7 +768,9 @@ function addPath(P,L,ends){const lw=Math.max(2,widthIn()*S.workPPI),o=S.offs,n=o
 // (a blue line on a drawing shows where a line should go: the part of a line running alongside it, close by and the
 // same way, is taken out and the blue line put in its place, joined to where the old line carries on beyond it;
 // lines that ended on the old line are carried over to end on the new one. Lines crossing it are left alone)
-function moveLines(P,f){if(!f||!Array.isArray(f.pts)||f.pts.length<4)return P;const lw=Math.max(2,widthIn()*S.workPPI),o=S.offs,n=o.length-1,H=S.hw;
+function moveLines(P,f){if(!f||!Array.isArray(f.pts)||f.pts.length<4)return P;
+  // (a line drawn with Draw a line is always added, never put in place of lines near it)
+  if(f.hand)return addLines(P,f);const lw=Math.max(2,widthIn()*S.workPPI),o=S.offs,n=o.length-1,H=S.hw;
   const L0=[];for(let i=0;i+1<f.pts.length;i+=2)L0.push(outPos(...srcToWork(f.pts[i],f.pts[i+1])));
   const L=[L0[0]];for(let i=1;i<L0.length;i++){const a=L0[i-1],b=L0[i],k=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/(lw/2)));for(let j=1;j<=k;j++)L.push([a[0]+(b[0]-a[0])*j/k,a[1]+(b[1]-a[1])*j/k]);}
   if(L.length<2)return addPath(P,L0);
@@ -776,7 +778,7 @@ function moveLines(P,f){if(!f||!Array.isArray(f.pts)||f.pts.length<4)return P;co
   const near=(x,y)=>{let bd=Infinity,bk=0,bq=null,bt=0;for(let k=1;k<L.length;k++){const a=L[k-1],dx=L[k][0]-a[0],dy=L[k][1]-a[1],l2=dx*dx+dy*dy||1;let t=((x-a[0])*dx+(y-a[1])*dy)/l2;const t0=t;t=Math.max(0,Math.min(1,t));const qx=a[0]+t*dx,qy=a[1]+t*dy,d=Math.hypot(x-qx,y-qy);if(d<bd){bd=d;bk=k;bq=[qx,qy];bt=t0;}}
     const dx=L[bk][0]-L[bk-1][0],dy=L[bk][1]-L[bk-1][1],l=Math.hypot(dx,dy)||1;
     // (beside the blue line, not off past one of its ends; a little way past, so the new line eases into the old)
-    const sl=Math.hypot(L[bk][0]-L[bk-1][0],L[bk][1]-L[bk-1][1]);const beyond=(bk===1&&-bt*sl>2*lw)||(bk===L.length-1&&(bt-1)*sl>2*lw);return{d:bd,u:[dx/l,dy/l],q:bq,beyond};};
+    const sl=Math.hypot(L[bk][0]-L[bk-1][0],L[bk][1]-L[bk-1][1]);const beyond=(bk===1&&-bt*sl>2*lw)||(bk===L.length-1&&(bt-1)*sl>2*lw);let at=0;for(let k=1;k<bk;k++)at+=Math.hypot(L[k][0]-L[k-1][0],L[k][1]-L[k-1][1]);at+=Math.max(0,Math.min(1,bt))*sl;return{d:bd,u:[dx/l,dy/l],q:bq,beyond,at};};
   // (how far off the old line may be: a few lead widths for a line drawn by hand; more when asked)
   const R=Math.max(3.5,Math.min(15,+f.reach||0))*lw,drop=new Uint8Array(P.length/2);let any=false;
   for(let s=0;s<n;s++){const a=o[s],b=o[s+1]-1;const along=[];
@@ -792,6 +794,14 @@ function moveLines(P,f){if(!f||!Array.isArray(f.pts)||f.pts.length<4)return P;co
         if(ok)for(let m=last+1;m<k;m++)drop[a+m]=1;}last=k;}
     // (a short line between two joints mostly beside it goes whole, its end points too)
     {let nd=0;for(let k=a;k<=b;k++)nd+=drop[k];if(nd>0&&nd<b-a+1&&nd>=0.6*(b-a+1)){let ok=true;for(let k=a;k<=b&&ok;k++)if(!drop[k]){const r=near(P[2*k],P[2*k+1]);if(r.d>Math.max(8*lw,R+lw)||r.beyond)ok=false;}if(ok)for(let k=a;k<=b;k++)drop[k]=1;}}}
+  // (where several lines run close together beside the new one, only the nearest is the one it replaces: along the
+  // new line, a place at a time, any line further off than the nearest there by more than a lead's width stays)
+  if(any){const bin=Math.max(1,lw),best=new Map(),info=new Map();
+    for(let i=0;i<drop.length;i++)if(drop[i]){const r=near(P[2*i],P[2*i+1]),k=Math.floor(r.at/bin);info.set(i,[k,r.d]);const b=best.get(k);if(b===undefined||r.d<b)best.set(k,r.d);}
+    for(const[i,[k,d]]of info){let m=Infinity;for(const kk of[k-1,k,k+1]){const b=best.get(kk);if(b!==undefined&&b<m)m=b;}if(d>m+lw)drop[i]=0;}
+    // (and a stretch left with only a few points marked is not a stretch alongside)
+    for(let s=0;s<n;s++){let i=o[s];while(i<o[s+1]){if(!drop[i]){i++;continue;}let j=i;while(j+1<o[s+1]&&drop[j+1])j++;let len=0;for(let k=i+1;k<=j;k++)len+=Math.hypot(P[2*k]-P[2*k-2],P[2*k+1]-P[2*k-1]);if(len<1.5*lw)for(let k=i;k<=j;k++)drop[k]=0;i=j+1;}}
+    any=drop.some(v=>v);}
   // (only when the new line runs along an old one for most of its length does it take that line's place: a line that
   // merely meets another at a slant, or ends close beside it, is added and the old line left whole)
   if(any){let pl=0;for(let k=1;k<L.length;k++)pl+=Math.hypot(L[k][0]-L[k-1][0],L[k][1]-L[k-1][1]);let dl=0;
@@ -914,7 +924,7 @@ $('fixLayer').addEventListener('pointermove',e=>{if(!press){if(e.pointerType==='
   if(press.sym){const[px,py]=layerPoint(e),geo=pageGeom(),A=symAxisOf(S.symPending);if(!A)return;const[wx,wy]=unrotVec((px-press.px)/geo.k,(py-press.py)/geo.k);
     press.off=wx*A.u[1]-wy*A.u[0];press.dragging=true;drawFixLayer();return;}
   if(press.pen){const[px,py]=layerPoint(e),m=S.penMarks[S.penMarks.length-1],l=m.pts[m.pts.length-1];if(Math.hypot(px-l[0],py-l[1])>=1.5/layerScale()){m.pts.push([px,py]);drawPen();}return;}
-  if(press.draw){const[px,py]=layerPoint(e);S.drawLine.b=snapEnd(px,py);drawFixLayer();return;}
+  if(press.draw){const[px,py]=layerPoint(e);S.drawLine.b=drawEnd(S.drawLine.a,px,py,e.shiftKey);drawFixLayer();return;}
   if(press.grip){const[px,py]=layerPoint(e);press.d=[px-press.px,py-press.py];if(Math.hypot(e.clientX-press.x0,e.clientY-press.y0)>=3)press.dragging=true;drawFixLayer();return;}
   if(press.area){if(Math.hypot(e.clientX-press.x0,e.clientY-press.y0)>=5)press.dragging=true;if(!press.dragging)return;const[px,py]=layerPoint(e);drawFixLayer();$('fixLayer').insertAdjacentHTML('beforeend',areaPreview(px,py));return;}
   if(!press.dragging){if(Math.hypot(e.clientX-press.x0,e.clientY-press.y0)<5||(press.j<0&&!press.q))return;press.dragging=true;closeFixPop();}
@@ -928,11 +938,11 @@ $('fixLayer').addEventListener('pointermove',e=>{if(!press){if(e.pointerType==='
 $('fixLayer').addEventListener('pointerup',e=>{if(!press)return;const p=press;
   if(p.pen){press=null;penBar();requestPenPreview();return;}
   if(p.draw){press=null;const d=S.drawLine;S.drawLine=null;if(!d||!d.b||Math.hypot(d.b[0]-d.a[0],d.b[1]-d.a[1])<10/layerScale()){drawFixLayer();return;}
-    const[ax,ay]=workToSrc(...pageToWorkInternal(d.a[0],d.a[1])),[bx,by]=workToSrc(...pageToWorkInternal(d.b[0],d.b[1]));// (on a drawing it takes the place of a line it is drawn along, as the blue pen does; on a photo the line is added
+    const[ax,ay]=workToSrc(...pageToWorkInternal(d.a[0],d.a[1])),[bx,by]=workToSrc(...pageToWorkInternal(d.b[0],d.b[1]));// (on a drawing it is added as drawn; on a photo the line is added
     // to the picture before tracing)
     if($('photoIn').checked&&!$('lightLead').checked){changeFixes(()=>S.fixes.push({mode:'line',ax,ay,bx,by}));return;}
     S.undo=S.undo||[];S.undo.push(JSON.stringify(S.fixes));if(S.undo.length>50)S.undo.shift();const before=S.fixes.slice();
-    S.fixes.push({mode:'move',hand:true,pts:[ax,ay,bx,by]});saveFixes();closeFixPop();afterFixChange(before);setStatus('Line drawn',false);return;}
+    S.fixes.push({mode:'move',hand:true,pts:[ax,ay,bx,by]});saveFixes();closeFixPop();afterFixChange(before);setStatus('Line drawn at '+fmtAngle(lineAngle(d.a,d.b)),false);return;}
   if(p.sym){press=null;const hv=S.symPending;if(hv&&p.dragging)hv.off=(hv.off||0)+p.off/(hv.flip==='tb'?S.sy:S.sx);drawFixLayer();symMenu();return;}
   if(p.grip&&p.pending){press=null;const f=p.grip;if(p.dragging){const geo=pageGeom(),[wx,wy]=unrotVec(p.d[0]/geo.k,p.d[1]/geo.k);f.ox+=wx/S.sx;f.oy+=wy/S.sy;}drawFixLayer();pendingMenu();return;}
   if(p.grip){press=null;if(!p.dragging){drawFixLayer();return;}const geo=pageGeom(),[wx,wy]=unrotVec(p.d[0]/geo.k,p.d[1]/geo.k),f=p.grip;
@@ -1027,7 +1037,9 @@ function addedLines(){const geo=pageGeom(),P=(x,y)=>{const q=outPos(x,y);return 
   return out;}
 function addedLinesMarkup(k){let h='';for(const L of addedLines())h+=`<line class="added-line ${L.kind}" x1="${L.a[0]}" y1="${L.a[1]}" x2="${L.b[0]}" y2="${L.b[1]}" style="stroke-width:${3*k}px;stroke-dasharray:${8*k} ${5*k}"/>`;
   if(S.drawLine&&S.drawLine.b){const d=S.drawLine;h+=`<line class="added-line hand drawing" x1="${d.a[0]}" y1="${d.a[1]}" x2="${d.b[0]}" y2="${d.b[1]}" style="stroke-width:${4*k}px"/>`+
-    [d.a,d.b].map(q=>`<circle class="draw-end${q.snap?' snap':''}" cx="${q[0]}" cy="${q[1]}" r="${6*k}" style="stroke-width:${2*k}px"/>`).join('');}
+    [d.a,d.b].map(q=>`<circle class="draw-end${q.snap?' snap':''}" cx="${q[0]}" cy="${q[1]}" r="${6*k}" style="stroke-width:${2*k}px"/>`).join('')+
+    // (the line's angle and length, beside its far end)
+    `<text class="draw-ruler" x="${d.b[0]+12*k}" y="${d.b[1]-12*k}" style="font-size:${15*k}px;stroke-width:${4*k}px">${fmtAngle(lineAngle(d.a,d.b))}  ${lineInches(d.a,d.b).toFixed(2)} in</text>`;}
   return h;}
 // (a click on the middle part of an added line picks it; near its ends the click goes to the joint there)
 function addedLineAt(px,py,lim){let best=null,bd=lim;for(const L of addedLines()){const dx=L.b[0]-L.a[0],dy=L.b[1]-L.a[1],l2=dx*dx+dy*dy;if(l2<1)continue;
@@ -1037,8 +1049,26 @@ function addedLineMenu(L,px,py){S.fixSel={pt:[px,py]};drawFixLayer();
   const pop=$('fixPop');pop.querySelector('[data-act="rm"]').onclick=()=>{if(L.fix.mode==='move'){S.undo=S.undo||[];S.undo.push(JSON.stringify(S.fixes));const before=S.fixes.slice();S.fixes=S.fixes.filter(f=>f!==L.fix);saveFixes();closeFixPop();afterFixChange(before);return;}changeFixes(()=>{S.fixes=S.fixes.filter(f=>f!==L.fix);});};
   pop.querySelector('[data-act="other"]').onclick=()=>{const q=nearestStroke(px,py,30/layerScale());if(q)pointMenu(q[0],q[1]);else closeFixPop();};}
 // (drawing: drag from one point to another; an end near a line snaps onto it)
-function setDrawMode(on){if(on&&S.penMode)setPen(null);S.drawMode=on;S.drawLine=null;$('fixDraw').setAttribute('aria-pressed',String(on));$('fixLayer').classList.toggle('picking-area',on);
-  $('fixHelp').textContent=on?'Drag from one line to another to add a straight lead line. Ends near a line snap onto it (Esc to stop).':'Click a dot or a line to choose how it should look, or drag it to reshape it. To bend a line at a spot of your own, click the line and choose Add a dot here, then drag the dot.';}
+function setDrawMode(on){if(on&&S.penMode)setPen(null);S.drawMode=on;S.drawLine=null;$('fixDraw').setAttribute('aria-pressed',String(on));$('drawAngleWrap').hidden=!on;$('fixLayer').classList.toggle('picking-area',on);
+  $('fixHelp').textContent=on?'Drag from one line to another to add a straight lead line; its angle and length show as you drag (0° level, positive rising to the right). Hold Shift to keep to whole and half degrees, or type an angle to draw at exactly that angle. Ends near a line snap onto it (Esc to stop).':'Click a dot or a line to choose how it should look, or drag it to reshape it. To bend a line at a spot of your own, click the line and choose Add a dot here, then drag the dot.';}
+// (a line's angle on the page: 0° level, counting up anticlockwise, so a line rising to the right is positive and one
+// falling to the right negative; upright is 90°)
+function lineAngle(a,b){let t=Math.atan2(-(b[1]-a[1]),b[0]-a[0])*180/Math.PI;if(t>90)t-=180;if(t<=-90)t+=180;return t;}
+function fmtAngle(t){const r=Math.round(t*10)/10;return (Object.is(r,-0)?0:r).toFixed(1).replace(/\.0$/,'')+'°';}
+function lineInches(a,b){const p=pageToWorkInternal(a[0],a[1]),q=pageToWorkInternal(b[0],b[1]);return Math.hypot(q[0]-p[0],q[1]-p[1])/S.workPPI;}
+// (where the line from a heading u first meets a line already there, near the point it is pulled to)
+function rayToStroke(a,u,b,lim){const pts=S.strokes,o=S.offs,geo=pageGeom();let best=null,bd=lim;
+  for(let s=0;s+1<o.length;s++){let prev=null;for(let j=o[s];j<o[s+1];j++){const q=geo.map(pts[2*j],pts[2*j+1]);
+      if(prev){const ex=q[0]-prev[0],ey=q[1]-prev[1],den=u[0]*ey-u[1]*ex;if(Math.abs(den)>1e-9){const wx=prev[0]-a[0],wy=prev[1]-a[1],k=(wx*ey-wy*ex)/den,m=(wx*u[1]-wy*u[0])/den;
+          if(k>1e-6&&m>=0&&m<=1){const x=a[0]+k*u[0],y=a[1]+k*u[1],d=Math.hypot(x-b[0],y-b[1]);if(d<bd){bd=d;best=[x,y];}}}}prev=q;}}
+  return best;}
+// (the far end of a line being drawn: free, snapped to the nearest line; or held to an angle (typed in, or the
+// nearest half degree with Shift) and then run on or cut back to meet the line it reaches)
+function drawEnd(a,px,py,shift){const typed=parseFloat($('drawAngle').value);let t=isFinite(typed)?typed:shift?Math.round(lineAngle(a,[px,py])*2)/2:null;
+  if(t===null)return snapEnd(px,py);
+  let u=[Math.cos(t*Math.PI/180),-Math.sin(t*Math.PI/180)];if((px-a[0])*u[0]+(py-a[1])*u[1]<0)u=[-u[0],-u[1]];
+  const k=Math.max(0,(px-a[0])*u[0]+(py-a[1])*u[1]),b=[a[0]+k*u[0],a[1]+k*u[1]];
+  const h=rayToStroke(a,u,b,14/layerScale());if(h){const r=[h[0],h[1]];r.snap=true;return r;}return b;}
 function snapEnd(px,py){const q=nearestStroke(px,py,14/layerScale());if(q){const r=[q[0],q[1]];r.snap=true;return r;}return[px,py];}
 $('fixDraw').addEventListener('click',()=>{closeFixPop();setAreaMode(false);S.symPending=null;setDrawMode(!S.drawMode);drawFixLayer();});
 

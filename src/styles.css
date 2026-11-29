@@ -192,3 +192,6 @@ main{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
 .slider-row.is-off,.check.is-off{opacity:.45}
 .danger{background:#b3261e;color:#fff;border-color:#b3261e}
 .danger:hover{background:#951f19;border-color:#951f19}
+
+/* the angle and length shown while a line is being drawn */
+.fix-layer .draw-ruler{fill:#3d1a66;stroke:#fff;paint-order:stroke;font-family:var(--f-mono);font-weight:600;pointer-events:none}
