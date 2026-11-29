@@ -1,7 +1,7 @@
 
 (function(){
 const $=id=>document.getElementById(id);
-const OUT_PPI=300, MARGIN_IN=0.25, MAX_WORK=3000, PAD=6;
+const OUT_PPI=300, MARGIN_IN=0.25, MAX_WORK=3000, PAD=6, SVG_LONG=3600;
 const S={name:'sample-pattern',src:null,crop:null,work:null,workPPI:0,strokes:null,offs:null,stats:null,
   view:'result',zoom:'fit',running:false,pending:false,loadId:0,runId:0,otsu:128,sample:true,dl:null,
   resultBlob:null,resultURL:null,overlayURL:null,origURL:null,svg:null,borderFlags:null,
@@ -38,7 +38,7 @@ function loadImage(img,name,isSample){
   // (marks painted with the pens and not applied belong to the picture they were painted on)
   if(S.penMarks&&S.penMarks.length){S.penMarks=[];S.penPreview=[];if(typeof penBar==='function')penBar();}
   const c=document.createElement('canvas');c.width=img.width||img.naturalWidth;c.height=img.height||img.naturalHeight;
-  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0);
+  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
   S.srcRaw=c;S.src=$('lightLead').checked?lightLeadCanvas(c):c;S.name=name;S.sample=isSample;S.go=false;S.strokes=null;if(S.resultURL)URL.revokeObjectURL(S.resultURL);S.resultURL=null;S.resultBlob=null;S.svg=null;
   if(S.fixMode)$('fixBtn').click();closeFixPop();waitForGo();
   loadFixes(name,c.width,c.height);
@@ -1343,7 +1343,14 @@ function loadFile(file){if(file&&(file.type==='application/json'||/\.json$/i.tes
   // size in the name is often the panel's alone, while the picture may also hold a note box beside it)
   S.pdfDpi=0;{const d=/(?:^|[-_ ])(\d{2,4})\s*dpi(?:[-_. ]|$)/i.exec(file.name);if(d&&+d[1]>=50)S.pdfDpi=+d[1];
     const m=/-(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)in-/.exec(file.name);if(m&&!S.pdfDpi)S.fileSize={w:+m[1],h:+m[2],lock:false};}
-  img.onload=async()=>{try{const meta=readPngSize(await file.arrayBuffer());if(meta)S.fileSize=meta;}catch(e){}loadImage(img,file.name.replace(/\.[^.]+$/,''),false);URL.revokeObjectURL(url);};
+  // (an SVG is drawn fresh at a fine size: at its own size a browser draws it at 96 pixels to the inch, too coarse for
+  // thin lines, and the lines traced back from that came out stepped and wobbly. Its own size in inches, when it gives
+  // one, is still the panel's size)
+  const isSvg=file.type==='image/svg+xml'||/\.svg$/i.test(file.name||'');
+  img.onload=async()=>{let txt=null;try{const buf=await file.arrayBuffer();if(isSvg)txt=new TextDecoder().decode(buf);else{const meta=readPngSize(buf);if(meta)S.fileSize=meta;}}catch(e){}
+    if(isSvg&&img.naturalWidth){const k=Math.max(1,SVG_LONG/Math.max(img.naturalWidth,img.naturalHeight));img.width=Math.round(img.naturalWidth*k);img.height=Math.round(img.naturalHeight*k);
+      if(!S.fileSize&&!S.pdfDpi&&txt&&/<svg[^>]*\swidth="[\d.]+(in|mm|cm|pt)"/i.test(txt))S.pdfDpi=96*k;}
+    loadImage(img,file.name.replace(/\.[^.]+$/,''),false);URL.revokeObjectURL(url);};
   img.onerror=()=>setStatus('Could not read that image. Try exporting it as PNG or JPG.',false);img.src=url;}
 $('fileInput').addEventListener('change',e=>{loadFile(e.target.files[0]);e.target.value='';});
 // ---- Project file: the picture (exactly as it was opened), every setting, all the fixes and whether it was levelled,

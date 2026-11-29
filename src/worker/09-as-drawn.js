@@ -105,6 +105,21 @@ function traceAsDrawn(sk,u,dmap,p){
   // (straight pieces filled in with points a pixel apart, like the rest of the line)
   for(const c of ch){const out=[c.P[0]];for(let i=1;i<c.P.length;i++){const A=c.P[i-1],B=c.P[i],n=Math.floor(Math.hypot(B[0]-A[0],B[1]-A[1]));
       for(let k=1;k<n;k++)out.push([A[0]+(B[0]-A[0])*k/n,A[1]+(B[1]-A[1])*k/n]);out.push(B);}c.P=out;}
+  // (each point moved onto the true middle of its line, between pixels: the thinned line sits on whole pixels and
+  // wanders by a pixel either side, which showed as a wobble in thin lines. The middle is where the ink across the
+  // line balances out; near joints and loose ends, where other ink is close by, the points stay as they are)
+  if(p&&p.asDrawn&&gray){const inkAt=(y,x)=>{const y0=Math.floor(y),x0=Math.floor(x);if(y0<0||x0<0||y0>=H-1||x0>=W-1)return 0;const fy=y-y0,fx=x-x0,i=y0*W+x0;
+      const v=(gray[i]*(1-fx)+gray[i+1]*fx)*(1-fy)+(gray[i+W]*(1-fx)+gray[i+W+1]*fx)*fy;return p.invert?v:255-v;};
+    for(const c of ch){const P=c.P,n=P.length;if(n<9)continue;const Q=P.map(q=>q.slice());
+      let s0=0;const arc=[0];for(let i=1;i<n;i++){s0+=Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]);arc.push(s0);}
+      const keep=Math.max(3,2.5*u);
+      for(let i=3;i<n-3;i++){if(arc[i]<keep||s0-arc[i]<keep)continue;
+        let ty=P[i+3][0]-P[i-3][0],tx=P[i+3][1]-P[i-3][1];const tl=Math.hypot(ty,tx);if(tl<1e-6)continue;ty/=tl;tx/=tl;const ny=-tx,nx=ty;
+        const r=Math.min(6,(dmap[Math.round(P[i][0])*W+Math.round(P[i][1])]||u)+1.5);
+        let sw=0,st=0,mx=0;const sm=[];for(let t=-r;t<=r+1e-9;t+=0.5){const v=inkAt(P[i][0]+ny*t,P[i][1]+nx*t);sm.push([t,v]);if(v>mx)mx=v;}
+        if(mx<60)continue;for(const[t,v]of sm){const w=Math.max(0,v-0.25*mx);sw+=w;st+=w*t;}if(!sw)continue;
+        const t=Math.max(-1.5,Math.min(1.5,st/sw));Q[i]=[P[i][0]+ny*t,P[i][1]+nx*t];}
+      c.P=Q;}}
   // (the pixel staircase taken out: each point averaged with its near neighbors, the ends held still)
   const ease=P=>{const closed=P.length>3&&Math.hypot(P[0][0]-P[P.length-1][0],P[0][1]-P[P.length-1][1])<0.5;let Q=P.map(q=>q.slice());const n=Q.length,R=2;
     for(let pass=0;pass<2;pass++){const T=Q.map(q=>q.slice());for(let i=0;i<n;i++){if(!closed&&(i===0||i===n-1))continue;let sy=0,sx=0,w=0;
