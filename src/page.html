@@ -21,6 +21,7 @@
       <button id="saveFolder" hidden title="Choose the folder your saves go into">Save folder: ask each time</button>
       <button id="saveSvg" disabled>Save SVG</button>
       <button id="saveDxf" disabled title="Each glass piece as a closed cut line, with the lead gap between pieces: for Silhouette and other cutters">Save DXF for cutter</button>
+      <button id="savePrint" disabled title="The pattern at full size on letter paper (8.5 × 11), split over as many pages as it needs, with marks to line the pages up and tape them together: print it at Actual size / 100%">Print on letter pages</button>
       <button class="primary" id="savePng" disabled>Save PNG</button>
     </div>
   </header>
@@ -43,7 +44,7 @@
     <section class="group">
       <div class="label">Line width</div>
       <div class="big-width">
-        <input id="widthNum" type="number" min="0.001" step="0.001" value="0.042" aria-label="Line width">
+        <input id="widthNum" type="number" min="0.001" step="0.001" value="0.03125" aria-label="Line width">
         <select id="unit" aria-label="Line width unit"><option value="in">in</option><option value="pt">pt</option><option value="mm">mm</option></select>
       </div>
       <div class="conv" id="widthConv">—</div>

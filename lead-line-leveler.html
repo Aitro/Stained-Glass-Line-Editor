@@ -132,7 +132,7 @@ main{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
 .fix-layer .jn.sel{stroke-width:4}
 .fix-layer .pt{fill:var(--fix-done);stroke:#fff;stroke-width:2}
 .fix-layer .spoke{stroke-width:7;stroke-linecap:round;opacity:.9}
-.fix-pop{position:absolute;z-index:3;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;
+.fix-pop{position:absolute;z-index:6;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;
   box-shadow:0 6px 24px rgba(0,0,0,.3);padding:10px;display:flex;flex-direction:column;gap:6px;width:min(280px,calc(100% - 24px));font-size:.88rem}
 .fix-pop h3{margin:0 0 2px;font-size:.9rem;font-weight:600}
 .fix-pop p{margin:0;color:var(--muted);font-size:.8rem}
@@ -237,6 +237,7 @@ main{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
       <button id="saveFolder" hidden title="Choose the folder your saves go into">Save folder: ask each time</button>
       <button id="saveSvg" disabled>Save SVG</button>
       <button id="saveDxf" disabled title="Each glass piece as a closed cut line, with the lead gap between pieces: for Silhouette and other cutters">Save DXF for cutter</button>
+      <button id="savePrint" disabled title="The pattern at full size on letter paper (8.5 × 11), split over as many pages as it needs, with marks to line the pages up and tape them together: print it at Actual size / 100%">Print on letter pages</button>
       <button class="primary" id="savePng" disabled>Save PNG</button>
     </div>
   </header>
@@ -259,7 +260,7 @@ main{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
     <section class="group">
       <div class="label">Line width</div>
       <div class="big-width">
-        <input id="widthNum" type="number" min="0.001" step="0.001" value="0.042" aria-label="Line width">
+        <input id="widthNum" type="number" min="0.001" step="0.001" value="0.03125" aria-label="Line width">
         <select id="unit" aria-label="Line width unit"><option value="in">in</option><option value="pt">pt</option><option value="mm">mm</option></select>
       </div>
       <div class="conv" id="widthConv">—</div>
@@ -3708,7 +3709,7 @@ const UNIT={in:1,pt:1/72,mm:1/25.4};
 function toIn(v){return(+v)*UNIT[$('unit').value];}
 function fromIn(v){return v/UNIT[$('unit').value];}
 function fmtUnit(inches){const u=$('unit').value;const v=fromIn(inches);return(u==='in'?v.toFixed(4):v.toFixed(2))+' '+u;}
-function widthIn(){const v=toIn($('widthNum').value);return v>0?v:0.042;}
+function widthIn(){const v=toIn($('widthNum').value);return v>0?v:0.03125;}
 function borderIn(){const v=toIn($('borderNum').value);return v>0?v:0.125;}
 function sizeIn(){const w=+$('sizeW').value,h=+$('sizeH').value;return{w:w>0?w:9,h:h>0?h:12};}
 function fit2(v){return Math.round(v*100)/100;}
@@ -3816,7 +3817,7 @@ let timer=null;
 // with either, and on a picture not yet redrawn it uses Change width only. Either can be switched to at any time;
 // from then on every change to the settings or fixes redraws it as before.
 function waitForGo(){S.view='original';document.querySelectorAll('[data-view]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.view==='original')));
-  showMode();['savePng','saveSvg','saveDxf'].forEach(id=>$(id).disabled=true);showView();
+  showMode();['savePng','saveSvg','saveDxf','savePrint'].forEach(id=>$(id).disabled=true);showView();
   setStatus('Ready: choose Level lines or Change width only',false);}
 function showMode(){$('levelBtn').setAttribute('aria-pressed',String(S.go&&S.mode==='level'));$('drawnBtn').setAttribute('aria-pressed',String(S.go&&S.mode==='drawn'));
   const off=S.go&&S.mode==='drawn';['smooth','exactShapes','squareUp','keepGaps'].forEach(id=>{$(id).disabled=off;const r=$(id).closest('.slider-row,.check');if(r)r.classList.toggle('is-off',off);});}
@@ -3937,7 +3938,7 @@ function render(){if(!S.strokes)return;const geo=pageGeom();
   c.toBlob(async b=>{S.resultBlob=await withPPI(b,OUT_PPI);if(S.resultURL)URL.revokeObjectURL(S.resultURL);S.resultURL=URL.createObjectURL(S.resultBlob);
     if(S.overlayURL){URL.revokeObjectURL(S.overlayURL);S.overlayURL=null;}
     if(S.origPageURL&&S.origPageKey!==origPageKey()){URL.revokeObjectURL(S.origPageURL);S.origPageURL=null;}
-    $('savePng').disabled=false;$('saveSvg').disabled=false;$('saveDxf').disabled=false;showView();if(S.checkOn)runCheck();},'image/png');
+    $('savePng').disabled=false;$('saveSvg').disabled=false;$('saveDxf').disabled=false;$('savePrint').disabled=false;showView();if(S.checkOn)runCheck();},'image/png');
   S.svg=buildSVG(geo);showStats(geo);}
 
 // ---- before and after: the original on the left of a divider, the new lines on the right ----
@@ -4916,7 +4917,7 @@ function setAreaMode(on){if(!on&&S.areaPending)S.areaPending=null;S.areaMode=on;
   $('fixHelp').textContent=on?'Drag a box around the spot to replace; the dashed box shows the spot it copies. Dots mark lines crossing the edge: aim for green; red ones won\'t line up, so move that edge (Esc to cancel).':'Click a dot or a line to choose how it should look, or drag it to reshape it. To bend a line at a spot of your own, click the line and choose Add a dot here, then drag the dot.';}
 S.areaFlip='lr';$('fixAreaFlip').addEventListener('change',e=>{S.areaFlip=e.target.value;});
 $('fixArea').addEventListener('click',()=>{closeFixPop();if(S.penMode)setPen(null);S.mirrorPick=null;S.symPending=null;if(S.drawMode)setDrawMode(false);setAreaMode(!S.areaMode);});
-$('fixBtn').addEventListener('click',()=>{if(!S.go&&!S.fixMode)setMode('drawn');S.fixMode=!S.fixMode;S.mirrorPick=null;setAreaMode(false);setDrawMode(false);if(S.penMode)setPen(null);S.symPending=null;$('fixBtn').setAttribute('aria-pressed',String(S.fixMode));$('fixBar').hidden=!S.fixMode;
+$('fixBtn').addEventListener('click',()=>{if(!S.go&&!S.fixMode)setMode('drawn');S.fixMode=!S.fixMode;if(S.fixMode&&S.measure)setMeasure(false);S.mirrorPick=null;setAreaMode(false);setDrawMode(false);if(S.penMode)setPen(null);S.symPending=null;$('fixBtn').setAttribute('aria-pressed',String(S.fixMode));$('fixBar').hidden=!S.fixMode;
   if(S.fixMode&&S.view==='original'){S.view='result';document.querySelectorAll('[data-view]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.view==='result')));showView();}
   closeFixPop();drawFixLayer();updateFixBar();});
 // (only drags changed: redraw straight away; anything else: the program runs again)
@@ -5091,7 +5092,7 @@ if(canPick&&typeof window.showDirectoryPicker==='function'){$('saveFolder').hidd
   $('saveFolder').addEventListener('click',async()=>{try{const h=await window.showDirectoryPicker({id:'lll-save',mode:'readwrite',startIn:S.saveDir||'downloads'});
       S.saveDir=h;await kvSet('saveDir',h);showFolder();$('note').textContent='Saves now go into the '+h.name+' folder.';}
     catch(e){if(e&&e.name!=='AbortError')$('note').textContent='Could not use that folder.';}});}
-const saveTypes={json:['Lead Line Leveler project','application/json'],png:['PNG picture','image/png'],svg:['SVG drawing','image/svg+xml'],dxf:['DXF cut file','application/dxf'],zip:['Zip','application/zip']};
+const saveTypes={json:['Lead Line Leveler project','application/json'],png:['PNG picture','image/png'],svg:['SVG drawing','image/svg+xml'],dxf:['DXF cut file','application/dxf'],zip:['Zip','application/zip'],pdf:['PDF','application/pdf']};
 // (the browser lets a page open a save box, or ask to write in the chosen folder, only just after a click: a file that
 // takes a few seconds to make (a cut file, a large PNG) came too late, and the browser quietly sent it to Downloads.
 // So the place is settled the moment Save is clicked, and the file written there once it is made)
@@ -5133,6 +5134,87 @@ $('savePng').addEventListener('click',async()=>{if(!S.resultBlob)return;const pp
   if(!b){note.textContent='This browser cannot make a PNG that large ('+Math.round(geo.pw*f)+' × '+Math.round(geo.ph*f)+' px). Try 300 px per inch, or Save SVG.';return;}
   save(await withPPI(b,ppi),'png',tgt);});
 $('saveSvg').addEventListener('click',()=>{if(!S.svg)return;save(exactOn()?buildSVG(exactGeo()):S.svg,'svg');});
+// ---- printing at full size on letter paper ----
+// The pattern is drawn at its true size and cut into letter pages, each with a 1/4 inch margin left blank for the
+// printer and a half inch strip along its right and bottom edges that the next page repeats. Pages are named by row
+// letter and column number (A1, A2, B1…). Trim the margin off the left and top of each page that has a page before
+// it, lay it over that page so the crosses and the lines in the shared strip sit on each other, and tape. A first page
+// shows the layout and a 1 inch square to check the printer printed at actual size. Written as a PDF, so it prints at
+// the size it says rather than shrunk to fit as a picture would be.
+const PRINT={pw:8.5,ph:11,m:0.25,ov:0.5,ppi:200};
+function pdfBytes(pages){// pages: [{ops:string, img?:{w,h,jpg:Uint8Array}}], letter size, Helvetica
+  const enc=new TextEncoder(),parts=[],offs=[];let len=0;const push=b=>{const u=typeof b==='string'?enc.encode(b):b;parts.push(u);len+=u.length;};
+  const obj=(n,body)=>{offs[n]=len;push(n+' 0 obj\n');for(const b of body)push(b);push('\nendobj\n');};
+  push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');const np=pages.length,first=4;// 1 catalog, 2 pages, 3 font, then 3 per page
+  const kids=pages.map((_,i)=>(first+3*i)+' 0 R').join(' ');
+  obj(1,['<< /Type /Catalog /Pages 2 0 R >>']);obj(2,['<< /Type /Pages /Kids ['+kids+'] /Count '+np+' >>']);
+  obj(3,['<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>']);
+  pages.forEach((pg,i)=>{const n=first+3*i,W=PRINT.pw*72,H=PRINT.ph*72;
+    obj(n,['<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+W+' '+H+'] /Resources << /Font << /F1 3 0 R >>'+(pg.img?' /XObject << /Im'+i+' '+(n+2)+' 0 R >>':'')+' >> /Contents '+(n+1)+' 0 R >>']);
+    const c=enc.encode(pg.ops);obj(n+1,['<< /Length '+c.length+' >>\nstream\n',c,'\nendstream']);
+    if(pg.img)obj(n+2,['<< /Type /XObject /Subtype /Image /Width '+pg.img.w+' /Height '+pg.img.h+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+pg.img.jpg.length+' >>\nstream\n',pg.img.jpg,'\nendstream']);
+    else obj(n+2,['null']);});
+  const xref=len,N=first+3*np;let x='xref\n0 '+N+'\n0000000000 65535 f \n';for(let k=1;k<N;k++)x+=String(offs[k]).padStart(10,'0')+' 00000 n \n';
+  push(x+'trailer\n<< /Size '+N+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n');
+  const out=new Uint8Array(len);let o=0;for(const u of parts){out.set(u,o);o+=u.length;}return out;}
+const pdfStr=t=>'('+String(t).replace(/[\\()]/g,m=>'\\'+m).replace(/[^\x20-\x7e]/g,'')+')';
+async function printPages(){const geo=exactGeo(),f=PRINT.ppi/OUT_PPI,big=drawPage(geo,f);if(!big)return null;
+  const Wi=geo.pw/OUT_PPI,Hi=geo.ph/OUT_PPI;   // the panel, inches
+  const tryLay=(pw,ph)=>{const cw=pw-2*PRINT.m,ch=ph-2*PRINT.m,sw=cw-PRINT.ov,sh=ch-PRINT.ov;
+    const nc=Math.max(1,Math.ceil((Wi-PRINT.ov)/sw-1e-9)),nr=Math.max(1,Math.ceil((Hi-PRINT.ov)/sh-1e-9));return{pw,ph,cw,ch,sw,sh,nc,nr,n:nc*nr};};
+  const a=tryLay(PRINT.pw,PRINT.ph),b=tryLay(PRINT.ph,PRINT.pw),L=b.n<a.n?b:a,land=L===b;
+  // (the panel centred on the pages it covers)
+  const ox=(L.nc*L.sw+PRINT.ov-Wi)/2,oy=(L.nr*L.sh+PRINT.ov-Hi)/2;
+  const pages=[],pt=72,PH=PRINT.ph*pt,PW=PRINT.pw*pt,name=S.name.replace(/-\d.*$/,'')||S.name;
+  // page placement: portrait page; for landscape tiles the picture is turned a quarter turn on the page
+  const tile=document.createElement('canvas'),tg=tile.getContext('2d');
+  // (cover page: the layout and the check square)
+  {let o='0 g\nBT /F1 16 Tf 54 '+(PH-72)+' Td '+pdfStr(name+': full size print')+' Tj ET\n';
+    const lines=['Panel '+fit2(Wi)+' x '+fit2(Hi)+' in, lead lines '+widthIn().toFixed(3)+' in, on '+L.n+' letter page'+(L.n>1?'s':'')+' ('+L.nr+' row'+(L.nr>1?'s':'')+' of '+L.nc+')'+(land?', pages printed sideways.':'.'),
+      'Print at Actual size / 100% (not Fit to page). Check the square below measures exactly 1 inch.',
+      'Each page is named by its row letter and column number. Pages share a 1/2 inch strip with the page to their',
+      'right and the page below. Cut the margin off along the dashed line at the left and top of each page that has a',
+      'page before it, lay it over that page so the crosses and the lines in the shared strip sit on top of each other,',
+      'and tape. Work along the top row first, then add each row below.'];
+    lines.forEach((t,i)=>o+='BT /F1 10 Tf 54 '+(PH-100-14*i)+' Td '+pdfStr(t)+' Tj ET\n');
+    // check square, 1 inch
+    o+='0.6 w 54 '+(PH-282)+' 72 72 re S\nBT /F1 9 Tf 54 '+(PH-294)+' Td (1 inch) Tj ET\n';
+    // layout map: the pages, and the panel shaded on them
+    const sc=Math.min(360/(L.nc*L.sw+PRINT.ov),500/(L.nr*L.sh+PRINT.ov)),x0=180,y0=PH-210;
+    o+='BT /F1 9 Tf '+x0+' '+(y0+6)+' Td (How the pages go together:) Tj ET\n';
+    o+='0.5 w 0.85 g '+(x0+ox*sc)+' '+(y0-(oy+Hi)*sc)+' '+(Wi*sc)+' '+(Hi*sc)+' re f 0 g\n';
+    for(let r=0;r<L.nr;r++)for(let c=0;c<L.nc;c++){const x=x0+c*L.sw*sc,y=y0-(r*L.sh+L.ch)*sc;o+=x+' '+y+' '+(L.cw*sc)+' '+(L.ch*sc)+' re S\n';
+      o+='BT /F1 11 Tf '+(x+4)+' '+(y+L.ch*sc-14)+' Td '+pdfStr(String.fromCharCode(65+r)+(c+1))+' Tj ET\n';}
+    pages.push({ops:o});}
+  for(let r=0;r<L.nr;r++)for(let c=0;c<L.nc;c++){
+    // this page's piece of the panel, inches from the panel's top left
+    const px=c*L.sw-ox,py=r*L.sh-oy,tw=Math.round(L.cw*PRINT.ppi),th=Math.round(L.ch*PRINT.ppi);tile.width=tw;tile.height=th;
+    tg.fillStyle='#fff';tg.fillRect(0,0,tw,th);tg.drawImage(big,-px*PRINT.ppi,-py*PRINT.ppi);
+    // (crosses in the shared strips, the same panel spots on both pages)
+    const cross=(x,y)=>{const X=(x-px)*PRINT.ppi,Y=(y-py)*PRINT.ppi,k=0.12*PRINT.ppi;tg.strokeStyle='#888';tg.lineWidth=2;tg.beginPath();tg.moveTo(X-k,Y);tg.lineTo(X+k,Y);tg.moveTo(X,Y-k);tg.lineTo(X,Y+k);tg.stroke();
+      tg.beginPath();tg.arc(X,Y,k*0.55,0,2*Math.PI);tg.stroke();};
+    const stripX=[],stripY=[];if(c>0)stripX.push(px+PRINT.ov/2);if(c<L.nc-1)stripX.push(px+L.cw-PRINT.ov/2);if(r>0)stripY.push(py+PRINT.ov/2);if(r<L.nr-1)stripY.push(py+L.ch-PRINT.ov/2);
+    for(const x of stripX)for(const f2 of[0.25,0.75])cross(x,py+L.ch*f2);for(const y of stripY)for(const f2 of[0.25,0.75])cross(px+L.cw*f2,y);
+    const jpg=await new Promise(res=>tile.toBlob(bl=>bl.arrayBuffer().then(ab=>res(new Uint8Array(ab))),'image/jpeg',0.9));
+    // placing it: portrait pages straight, landscape tiles turned
+    let o='q ';if(!land)o+=(L.cw*pt)+' 0 0 '+(L.ch*pt)+' '+(PRINT.m*pt)+' '+(PRINT.m*pt)+' cm /Im'+pages.length+' Do Q\n';
+    else o+='0 '+(L.cw*pt)+' '+(-L.ch*pt)+' 0 '+((PRINT.pw-PRINT.m)*pt)+' '+(PRINT.m*pt)+' cm /Im'+pages.length+' Do Q\n';
+    // (dashed cut lines where this page is trimmed, and the edge of the printed area; in page points, through the turn)
+    const toPage=(x,y)=>land?[(PRINT.m+y)*pt,(PRINT.m+x)*pt]:[PRINT.m*pt+x*pt,(PRINT.ph-PRINT.m)*pt-y*pt];   // x,y inches in the tile
+    const ln=(a,b)=>{const p=toPage(...a),q=toPage(...b);return p[0].toFixed(2)+' '+p[1].toFixed(2)+' m '+q[0].toFixed(2)+' '+q[1].toFixed(2)+' l S\n';};
+    o+='0.5 G 0.5 w '+ln([0,0],[L.cw,0])+ln([L.cw,0],[L.cw,L.ch])+ln([L.cw,L.ch],[0,L.ch])+ln([0,L.ch],[0,0]);
+    o+='[4 3] 0 d 0 G 0.8 w ';if(c>0)o+=ln([0,-PRINT.m],[0,L.ch+PRINT.m]);if(r>0)o+=ln([-PRINT.m,0],[L.cw+PRINT.m,0]);o+='[] 0 d\n';
+    // label in the margin, upright on the sheet
+    const lab=String.fromCharCode(65+r)+(c+1),info=lab+'   row '+(r+1)+' of '+L.nr+', column '+(c+1)+' of '+L.nc+(c>0||r>0?'   cut along the dashed line'+(c>0&&r>0?'s':'')+', overlap the page '+(c>0?'to the left':'')+(c>0&&r>0?' and ':'')+(r>0?'above':''):'');
+    o+='0 g BT /F1 8 Tf '+(PRINT.m*pt+4)+' '+(PRINT.ph*pt-PRINT.m*pt+5)+' Td '+pdfStr(info)+' Tj ET\n';
+    o+='BT /F1 22 Tf '+(PRINT.pw*pt-PRINT.m*pt-60)+' '+(PRINT.m*pt+8)+' Td 0.6 g '+pdfStr(lab)+' Tj ET\n';
+    pages.push({ops:o,img:{w:tw,h:th,jpg}});}
+  big.width=big.height=0;return{bytes:pdfBytes(pages),n:L.n,nr:L.nr,nc:L.nc};}
+$('savePrint').addEventListener('click',async()=>{if(!S.strokes)return;const name=S.name+'-'+fit2(sizeIn().w)+'x'+fit2(sizeIn().h)+'in-print-letter.pdf',tgt=saveTarget('pdf',name);
+  $('note').textContent='Laying the pattern out on letter pages…';await new Promise(r=>setTimeout(r,30));
+  const r=await printPages();if(!r){$('note').textContent='This browser could not draw the pattern that large.';return;}
+  await save(new Blob([r.bytes],{type:'application/pdf'}),'pdf',tgt,name);
+  $('note').textContent+=' '+r.n+' page'+(r.n>1?'s':'')+' plus a first page with the layout. Print at Actual size / 100%.';});
 // ---- cut file for a cutter (Silhouette and the like) ----
 // Every glass piece is the white space between the new lines; its edge is a closed cut line that already sits half
 // a lead width back from each line, so the cut pieces keep the chosen gap between them. The result picture is read
