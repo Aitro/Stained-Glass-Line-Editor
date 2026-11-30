@@ -13,6 +13,10 @@
 <div class="app">
   <header>
     <h1>Lead Line Leveler</h1>
+    <div class="seg tabs" role="tablist" aria-label="Tab">
+      <button role="tab" id="tabPattern" aria-selected="true" aria-pressed="true">Pattern</button>
+      <button role="tab" id="tabPrice" aria-selected="false" aria-pressed="false" title="Tag each piece with its glass and see what the panel costs to make and what to sell it for">Price</button>
+    </div>
     <div class="file-name" id="fileName">sample-pattern</div>
     <div class="actions">
       <select id="pdfPage" hidden aria-label="PDF page to open" title="Page of the PDF to open"></select>
@@ -26,7 +30,8 @@
     </div>
   </header>
 
-  <aside>
+  <aside id="priceRail" class="price-rail" hidden aria-label="Prices and rates"></aside>
+  <aside id="patternRail">
     <section class="group">
       <div class="label">Pattern size</div>
       <div class="size-row">
@@ -136,11 +141,13 @@
       <button id="rulerBtn" aria-pressed="false" title="Show inch marks along the top and left of the pattern, a light grid every inch, and where the pointer is">Ruler</button>
       <span class="ruler-read" id="rulerRead" hidden></span>
     </div>
+    <div class="price-bar" id="priceBar" hidden></div>
     <div class="mat fit" id="mat">
       <div class="sample-tag" id="sampleTag">Example pattern · open or drop your own</div>
       <div class="stage"><img id="view" alt="Pattern preview"></div>
       <svg id="rulerLayer" class="ruler-layer" hidden aria-hidden="true"></svg>
       <svg id="measureLayer" class="measure-layer" hidden aria-label="Measuring tape"></svg>
+      <svg id="priceLayer" class="price-layer" hidden aria-label="Glass pieces: click or drag across pieces to give them the chosen glass"></svg>
       <svg id="fixLayer" class="fix-layer" hidden aria-label="Junctions you can fix"></svg>
       <div id="cmpLayer" class="cmp-layer" hidden><img id="cmpImg" alt="Original pattern, on the left of the divider"><div class="cmp-bar" id="cmpBar"><span class="cmp-tag left">Original</span><span class="cmp-knob" aria-hidden="true"></span><span class="cmp-tag right">New</span></div></div>
       <div id="fixPop" class="fix-pop" role="dialog" aria-label="Fix this spot" hidden></div>
@@ -168,6 +175,7 @@
       <button id="fixUndo" disabled>Undo</button>
       <button id="fixClear" disabled>Clear all fixes</button>
     </div>
+    <section class="price-panel" id="pricePanel" hidden aria-label="Cost and price"></section>
     <div class="drop-note" id="note">Drop a picture or PDF on the mat, paste a picture, or use Open pattern. Overlay shows the new lines in red over the original. 100% zoom is 300 pixels per inch.</div>
   </main>
 </div>

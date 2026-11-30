@@ -288,7 +288,7 @@ function render(){if(!S.strokes)return;const geo=pageGeom(),holdAt=S.holdN||0;
     if(S.overlayURL){URL.revokeObjectURL(S.overlayURL);S.overlayURL=null;}
     if(S.origPageURL&&S.origPageKey!==origPageKey()){URL.revokeObjectURL(S.origPageURL);S.origPageURL=null;}
     // (unless a newer change came in while this picture was being made: that one will turn them back on)
-    if((S.holdN||0)===holdAt&&!S.running)SAVES.forEach(id=>$(id).disabled=false);showView();if(S.checkOn)runCheck();},'image/png');
+    if((S.holdN||0)===holdAt&&!S.running)SAVES.forEach(id=>$(id).disabled=false);showView();if(S.checkOn)runCheck();if(S.priceOn)priceMeasure();},'image/png');
   S.svg=buildSVG(geo);showStats(geo);}
 
 // ---- before and after: the original on the left of a divider, the new lines on the right ----
@@ -313,7 +313,7 @@ function placeCompare(){const L=$('cmpLayer'),img=$('view');if(L.hidden||!img.na
   L.addEventListener('pointerup',()=>{drag=false;});L.addEventListener('pointercancel',()=>{drag=false;});
   L.tabIndex=0;L.setAttribute('role','slider');L.setAttribute('aria-label','Divider between the original and the new lines');
   L.addEventListener('keydown',e=>{const d=e.key==='ArrowLeft'?-0.05:e.key==='ArrowRight'?0.05:0;if(!d)return;e.preventDefault();S.cmp=Math.max(0,Math.min(1,S.cmp+d));placeCompare();});}
-window.addEventListener('resize',()=>placeCompare());
+window.addEventListener('resize',()=>{placeCompare();placePriceLayer();});
 function makeOverlay(cb){const geo=pageGeom();const c=document.createElement('canvas');c.width=geo.pw;c.height=geo.ph;const g=c.getContext('2d');
   g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.globalAlpha=.45;g.imageSmoothingQuality='high';
   const cr=S.crop;g.save();if(S.rot){const c=geo.map(S.work.w/2,S.work.h/2);g.translate(c[0],c[1]);g.rotate(-S.rot*Math.PI/180);g.translate(-c[0],-c[1]);}
@@ -356,7 +356,7 @@ function showView(){const img=$('view');
   else if(S.view==='compare'){if(!S.strokes)return;if(!S.origPageURL){makeOrigPage(showView);return;}if(S.resultURL)img.src=S.resultURL;img.alt='Pattern with even line width';$('cmpImg').src=S.origPageURL;}
   else{if(S.resultURL)img.src=S.resultURL;img.alt='Pattern with even line width';}
   applyZoom();}
-function applyZoom(){requestAnimationFrame(()=>{placeFixLayer();placeCompare();drawRuler();});const mat=$('mat'),img=$('view');mat.classList.toggle('fit',S.zoom==='fit');
+function applyZoom(){requestAnimationFrame(()=>{placeFixLayer();placeCompare();drawRuler();placePriceLayer();});const mat=$('mat'),img=$('view');mat.classList.toggle('fit',S.zoom==='fit');
   if(S.zoom==='fit'){img.style.width='';img.style.height='';}
   else{const z=+S.zoom;img.onload=()=>{if(S.zoom!=='fit'){img.style.width=img.naturalWidth*z+'px';img.style.height=img.naturalHeight*z+'px';}};
     if(img.complete&&img.naturalWidth){img.style.width=img.naturalWidth*z+'px';img.style.height=img.naturalHeight*z+'px';}}}
@@ -392,7 +392,7 @@ function linesForWorker(){if(!S.crop||!S.sx)return[];return S.fixes.filter(f=>f.
 function saveFixes(){try{if(S.fixKey)localStorage.setItem(S.fixKey,JSON.stringify(S.fixes));}catch(e){}updateFixBar();}
 function loadFixes(name,w,h){S.fixKey='lll-fixes:'+name+':'+w+'x'+h;S.fixes=[];S.fixSel=null;S.undo=[];
   try{const v=JSON.parse(localStorage.getItem(S.fixKey)||'[]');if(Array.isArray(v))S.fixes=v.filter(f=>f&&f.mode&&(f.mode==='half'?(f.flip==='lr'||f.flip==='tb'):f.mode==='area'?[f.x0,f.y0,f.x1,f.y1].every(isFinite):f.mode==='line'?[f.ax,f.ay,f.bx,f.by].every(isFinite):(f.mode==='guide'||f.mode==='add'||f.mode==='move')?Array.isArray(f.pts)&&f.pts.length>=4&&f.pts.every(isFinite):isFinite(f.sx)&&isFinite(f.sy)));}catch(e){}
-  closeFixPop();updateFixBar();}
+  closeFixPop();updateFixBar();priceLoadTags();}
 function updateFixBar(){const n=S.fixes.length;$('fixCount').textContent=n?n+(n===1?' fix':' fixes'):'';
   $('fixClear').disabled=!n;$('fixUndo').disabled=!(S.undo&&S.undo.length);}
 function changeFixes(fn){S.undo=S.undo||[];S.undo.push(JSON.stringify(S.fixes));if(S.undo.length>50)S.undo.shift();fn();saveFixes();closeFixPop();setStatus('Applying your fix…',true);schedule(run,0);}
@@ -1394,7 +1394,7 @@ function projectSettings(){const o={};for(const id of PROJECT_SETTINGS){const e=
 function setProjectSettings(o){for(const id of PROJECT_SETTINGS){const e=$(id);if(!e||!(id in o))continue;if(e.type==='checkbox')e.checked=!!o[id];else e.value=o[id];}}
 $('saveProject').addEventListener('click',()=>{if(!S.src)return;const name=S.name+'-project.json',tgt=saveTarget('json',name);
   const data=JSON.stringify({app:'lead-line-leveler',kind:'project',version:1,saved:new Date().toISOString(),name:S.name,
-    image:(S.srcRaw||S.src).toDataURL('image/png'),photoKept:true,svgLines:S.svgLines||null,settings:projectSettings(),fixes:S.fixes||[],mode:S.go?S.mode:null});
+    image:(S.srcRaw||S.src).toDataURL('image/png'),photoKept:true,svgLines:S.svgLines||null,settings:projectSettings(),fixes:S.fixes||[],mode:S.go?S.mode:null,price:priceProjectData()});
   save(data,'json',tgt,name);});
 function openProject(file){const r=new FileReader();r.onerror=()=>setStatus('Could not read that file.',false);
   r.onload=()=>{let P;try{P=JSON.parse(r.result);}catch(e){P=null;}
@@ -1410,6 +1410,7 @@ function openProject(file){const r=new FileReader();r.onerror=()=>setStatus('Cou
       // (the project's own size, settings and fixes win over anything this browser remembered for the picture)
       setProjectSettings(st);updateLabels();rememberSize();prepare();
       S.fixes=Array.isArray(P.fixes)?P.fixes:[];S.undo=[];saveFixes();
+      priceProjectLoad(P.price);
       if(P.mode==='level'||P.mode==='drawn')setMode(P.mode);
       $('note').textContent='Opened the project '+(P.name||'')+(P.saved?' (saved '+new Date(P.saved).toLocaleString()+')':'')+'.';};
     img.src=P.image;};
@@ -1598,13 +1599,16 @@ async function cutLoops(full,url){const img=new Image();img.src=url||S.resultURL
     if(k===5||k===10){const pr=k===5?[[3,0],[1,2]]:[[0,1],[3,2]];for(const[a,b]of pr)add(id(a),id(b));}
     else for(const[a,b]of T[k])add(id(a),id(b));}
   // (linked into closed loops)
-  const loops=[],owners=[],seen=new Set();
+  const loops=[],owners=[],seen=new Set(),outsideLoops=[];
   for(const[e0]of segs){if(seen.has(e0))continue;const loop=[];let prev=-1,cur=e0;
     for(let guard=0;guard<4*segs.size;guard++){seen.add(cur);loop.push(pos.get(cur));const nb=segs.get(cur);const nx=nb[0]!==prev||nb.length<2?nb[0]:nb[1];
       if(nx===undefined||nx===e0){break;}if(seen.has(nx)&&nx!==e0)break;prev=cur;cur=nx;}
-    const o=own.get(e0);if(o==null||o<0||o===outside||area[o]<minArea||loop.length<8)continue;
+    const o=own.get(e0);
+    // (the edge of the white all round the panel: the outside of the border, kept for measuring the panel)
+    if(o===outside&&loop.length>=8)outsideLoops.push(loop.map(([px,py])=>[(px-1)/ppi,(py-1)/ppi]));
+    if(o==null||o<0||o===outside||area[o]<minArea||loop.length<8)continue;
     loops.push(rdp(loop.map(([px,py])=>[(px-1)/ppi,(py-1)/ppi]),0.25/ppi));owners.push(o);}
-  return{loops,owners,w:W/ppi,h:H/ppi,ppi,lab,GW,GH,outside,area};}
+  return{loops,owners,w:W/ppi,h:H/ppi,ppi,lab,GW,GH,outside,area,outsideLoops};}
 // (fewer points along the straight parts, within the given tolerance)
 function rdp(P,tol){if(P.length<4)return P;const keep=new Uint8Array(P.length);keep[0]=keep[P.length-1]=1;const st=[[0,P.length-1]];
   while(st.length){const[a,b]=st.pop();const ax=P[a][0],ay=P[a][1],dx=P[b][0]-ax,dy=P[b][1]-ay,l=Math.hypot(dx,dy)||1e-9;let bi=-1,bd=tol;
@@ -1884,4 +1888,5 @@ function markFixes(PUR,BLU,w,h,toW,cell){const pts=S.strokes,offs=S.offs,lwW=Mat
     {const g=[];for(const p of poly)g.push(...toSrc(p[0],p[1]));fixes.push({mode:$('photoIn').checked&&!$('lightLead').checked?'guide':'move',pts:g});}nb++;}}}
   return{fixes,np,nb};}
 
+/*@@price.js@@*/
 })();
