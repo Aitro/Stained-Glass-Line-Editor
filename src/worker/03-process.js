@@ -139,7 +139,9 @@ function process(p){
 
   say('Tracing curves…');
   const dmap=new Float32Array(W*H);for(let i=0;i<W*H;i++)dmap[i]=Math.sqrt(dbg2[i]);dbg2=null;
-  const built=p.asDrawn?traceAsDrawn(sk,u,dmap,p):buildStrokes(sk,u,med,dmap,p.smooth,say,p);
+  // (Change width only on an SVG of plain lines: the file's own lines, as they are)
+  const vec=p.asDrawn&&Array.isArray(p.vecLines)&&p.vecLines.length?p.vecLines.filter(P=>Array.isArray(P)&&P.length>=2):null;
+  const built=vec?{strokes:vec.map(P=>P.map(q=>[+q[0],+q[1]])),fillets:[],junctions:[],rot:0}:p.asDrawn?traceAsDrawn(sk,u,dmap,p):buildStrokes(sk,u,med,dmap,p.smooth,say,p);
   if(p.keepGaps&&!p.asDrawn){const dr=traceAsDrawn(sk,u,dmap,{}).strokes;uncross(built.strokes,dr,med);built.strokes=followDrawn(built.strokes,dr,dmap,med);built.strokes=drawnEnds(built.strokes,skDrawn===sk?dr:traceAsDrawn(skDrawn,u,dmap,{}).strokes,dmap,med);}
   if(p.keepGaps&&!p.asDrawn)built.strokes=joinMerged(built.strokes,dmap,med);
   if((p.keepGaps||p.joinPieces)&&!p.asDrawn)built.strokes=reachLines(built.strokes,med);

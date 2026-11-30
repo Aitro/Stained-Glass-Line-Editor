@@ -608,7 +608,9 @@ function process(p){
 
   say('Tracing curves…');
   const dmap=new Float32Array(W*H);for(let i=0;i<W*H;i++)dmap[i]=Math.sqrt(dbg2[i]);dbg2=null;
-  const built=p.asDrawn?traceAsDrawn(sk,u,dmap,p):buildStrokes(sk,u,med,dmap,p.smooth,say,p);
+  // (Change width only on an SVG of plain lines: the file's own lines, as they are)
+  const vec=p.asDrawn&&Array.isArray(p.vecLines)&&p.vecLines.length?p.vecLines.filter(P=>Array.isArray(P)&&P.length>=2):null;
+  const built=vec?{strokes:vec.map(P=>P.map(q=>[+q[0],+q[1]])),fillets:[],junctions:[],rot:0}:p.asDrawn?traceAsDrawn(sk,u,dmap,p):buildStrokes(sk,u,med,dmap,p.smooth,say,p);
   if(p.keepGaps&&!p.asDrawn){const dr=traceAsDrawn(sk,u,dmap,{}).strokes;uncross(built.strokes,dr,med);built.strokes=followDrawn(built.strokes,dr,dmap,med);built.strokes=drawnEnds(built.strokes,skDrawn===sk?dr:traceAsDrawn(skDrawn,u,dmap,{}).strokes,dmap,med);}
   if(p.keepGaps&&!p.asDrawn)built.strokes=joinMerged(built.strokes,dmap,med);
   if((p.keepGaps||p.joinPieces)&&!p.asDrawn)built.strokes=reachLines(built.strokes,med);
@@ -3722,6 +3724,7 @@ function loadImage(img,name,isSample){
   if(S.penMarks&&S.penMarks.length){S.penMarks=[];S.penPreview=[];if(typeof penBar==='function')penBar();}
   const c=document.createElement('canvas');c.width=img.width||img.naturalWidth;c.height=img.height||img.naturalHeight;
   const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
+  S.svgLines=img.__svgLines||null;
   S.srcRaw=c;S.src=$('lightLead').checked?lightLeadCanvas(c):c;S.name=name;S.sample=isSample;S.go=false;S.strokes=null;if(S.resultURL)URL.revokeObjectURL(S.resultURL);S.resultURL=null;S.resultBlob=null;S.svg=null;
   if(S.fixMode)$('fixBtn').click();closeFixPop();waitForGo();
   loadFixes(name,c.width,c.height);
@@ -3810,7 +3813,30 @@ function prepare(){if(!S.src)return;
   worker.postMessage({type:'load',id:S.loadId,w:ww,h:wh,colored:S.colorFill,buf:gr.buffer,mx:mxa.buffer,ch:cha.buffer},[gr.buffer,mxa.buffer,cha.buffer]);
   updateLabels();}
 function params(){return{auto:$('threshAuto').checked,threshold:+$('thresh').value,invert:$('invert').checked,smooth:+$('smooth').value,exact:$('exactShapes').checked,dropText:$('dropText').checked,ovalToRect:$('ovalToRect').checked,photo:$('photoIn').checked&&!$('lightLead').checked,keepGaps:$('keepGaps').checked,joinPieces:$('joinPieces').checked,dropIslands:$('dropIslands').checked,square:$('squareUp').checked,fixes:fixesForWorker(),areas:areasForWorker(),halves:halvesForWorker(),inkAxes:!!S.wantInk||S.fixes.some(f=>f.mode==='half'),
-  lines:linesForWorker(),guides:guidesForWorker(),asDrawn:S.mode==='drawn',newHalf:widthIn()*S.workPPI/2};}
+  lines:linesForWorker(),guides:guidesForWorker(),asDrawn:S.mode==='drawn',newHalf:widthIn()*S.workPPI/2,vecLines:vecLinesForWorker()};}
+// (Change width only on an SVG that is nothing but lines: the lines are taken from the file itself, exactly, rather
+// than traced back from a picture of them, which wobbled a little and blurred where lines meet at a sharp angle.
+// Not when a fix redraws part of the picture first, such as a mirrored area or a line drawn on a photo: then the
+// picture is traced as usual)
+function vecLinesForWorker(){const V=S.svgLines;if(!V||S.mode!=='drawn'||!S.crop||!S.sx||$('lightLead').checked||$('photoIn').checked||$('invert').checked)return null;
+  if(fixesForWorker().length||areasForWorker().length||halvesForWorker().length||linesForWorker().length||guidesForWorker().length)return null;
+  const cr=S.crop,kx=S.src.width/V.vb[2],ky=S.src.height/V.vb[3];
+  return V.paths.map(P=>{const out=[];for(let i=0;i<P.length;i+=2){const sx=(P[i]-V.vb[0])*kx,sy=(P[i+1]-V.vb[1])*ky;out.push([(sy-cr.y+PAD)*S.sy-0.5,(sx-cr.x+PAD)*S.sx-0.5]);}return out;});}
+// (an SVG made of plain stroked lines and nothing else: each path's points, in the drawing's own units)
+function svgCenterLines(txt){try{const doc=new DOMParser().parseFromString(txt,'image/svg+xml'),svg=doc.documentElement;if(!svg||svg.nodeName!=='svg'||doc.querySelector('parsererror'))return null;
+    const vb=(svg.getAttribute('viewBox')||'').trim().split(/[\s,]+/).map(Number);if(vb.length!==4||!vb.every(isFinite)||vb[2]<=0||vb[3]<=0)return null;
+    for(const e of svg.querySelectorAll('*'))if(!['g','path','title','desc','metadata','defs'].includes(e.localName)&&e.namespaceURI==='http://www.w3.org/2000/svg')return null;
+    const paths=[];
+    for(const e of svg.querySelectorAll('path')){let n=e,fill=null,stroke=null;
+      while(n&&n.nodeType===1){if(n.getAttribute('transform')||n.getAttribute('style'))return null;if(fill==null&&n.hasAttribute('fill'))fill=n.getAttribute('fill');if(stroke==null&&n.hasAttribute('stroke'))stroke=n.getAttribute('stroke');n=n.parentNode;}
+      if(fill!=='none'||!stroke||stroke==='none')return null;
+      const d=e.getAttribute('d')||'';if(/[^MLZ0-9.,\s+\-eE]/.test(d))return null;
+      let cur=null;const toks=d.match(/[MLZ]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g)||[];let cmd=null;
+      for(let i=0;i<toks.length;){const t=toks[i];if(t==='M'||t==='L'||t==='Z'){cmd=t;i++;if(t==='Z'&&cur&&cur.length>=4){cur.push(cur[0],cur[1]);}continue;}
+        const x=+toks[i],y=+toks[i+1];i+=2;if(!isFinite(x)||!isFinite(y))return null;
+        if(cmd==='M'){if(cur&&cur.length>=4)paths.push(cur);cur=[x,y];cmd='L';}else if(cmd==='L'&&cur)cur.push(x,y);else return null;}
+      if(cur&&cur.length>=4)paths.push(cur);}
+    return paths.length?{vb,paths}:null;}catch(e){return null;}}
 let timer=null;
 // A new picture is only shown at first. Level lines redraws it tidied (smooth curves, rebuilt joints, exact lines
 // and circles); Change width only keeps every line exactly as drawn and just changes its width. Fix lines works
@@ -5031,6 +5057,7 @@ function loadFile(file){if(file&&(file.type==='application/json'||/\.json$/i.tes
   // one, is still the panel's size)
   const isSvg=file.type==='image/svg+xml'||/\.svg$/i.test(file.name||'');
   img.onload=async()=>{let txt=null;try{const buf=await file.arrayBuffer();if(isSvg)txt=new TextDecoder().decode(buf);else{const meta=readPngSize(buf);if(meta)S.fileSize=meta;}}catch(e){}
+    img.__svgLines=isSvg&&txt?svgCenterLines(txt):null;
     if(isSvg&&img.naturalWidth){const k=Math.max(1,SVG_LONG/Math.max(img.naturalWidth,img.naturalHeight));img.width=Math.round(img.naturalWidth*k);img.height=Math.round(img.naturalHeight*k);
       if(!S.fileSize&&!S.pdfDpi&&txt&&/<svg[^>]*\swidth="[\d.]+(in|mm|cm|pt)"/i.test(txt))S.pdfDpi=96*k;}
     loadImage(img,file.name.replace(/\.[^.]+$/,''),false);URL.revokeObjectURL(url);};
