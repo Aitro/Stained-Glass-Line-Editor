@@ -244,7 +244,8 @@ main{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
 .price-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
 .pb-lab{font-size:.85rem;color:var(--muted)}
 .pb-chips{display:flex;flex-wrap:wrap;gap:6px}
-.pb-chips button{padding:5px 10px;font-size:.88rem}
+.pb-chips button{padding:5px 10px;font-size:.88rem;max-width:16em}
+.pb-chips .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .pb-chips button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);font-weight:600}
 .pb-nums{margin-left:auto}
 .sw{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid rgba(0,0,0,.25);vertical-align:-2px;margin-right:6px;flex:none}
@@ -264,6 +265,8 @@ main{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
 .pr-per{font-family:var(--f-mono);font-size:.78rem;color:var(--muted);margin-left:auto}
 .pr-def{font-size:.8rem;color:var(--muted);display:inline-flex;align-items:center;gap:3px}
 .pr-del{position:absolute;top:6px;right:6px;padding:2px 8px;font-size:1rem;line-height:1.2;border-color:transparent;color:var(--muted)}
+.pr-del.sure{position:static;width:100%;justify-content:center;font-size:.85rem;color:var(--warn);border-color:var(--warn);margin-top:2px}
+.pp-tbl.pieces select{font-size:.8rem;padding:3px 4px;max-width:calc(100% - 22px)}
 .pr-add{align-self:flex-start;font-size:.88rem;padding:6px 12px}
 .price-panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:14px}
 .pp-wait{color:var(--muted);margin:0}
@@ -4075,7 +4078,7 @@ function placeCompare(){const L=$('cmpLayer'),img=$('view');if(L.hidden||!img.na
   L.addEventListener('pointerup',()=>{drag=false;});L.addEventListener('pointercancel',()=>{drag=false;});
   L.tabIndex=0;L.setAttribute('role','slider');L.setAttribute('aria-label','Divider between the original and the new lines');
   L.addEventListener('keydown',e=>{const d=e.key==='ArrowLeft'?-0.05:e.key==='ArrowRight'?0.05:0;if(!d)return;e.preventDefault();S.cmp=Math.max(0,Math.min(1,S.cmp+d));placeCompare();});}
-window.addEventListener('resize',()=>{placeCompare();placePriceLayer();});
+window.addEventListener('resize',()=>{placeCompare();priceDraw();});
 function makeOverlay(cb){const geo=pageGeom();const c=document.createElement('canvas');c.width=geo.pw;c.height=geo.ph;const g=c.getContext('2d');
   g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.globalAlpha=.45;g.imageSmoothingQuality='high';
   const cr=S.crop;g.save();if(S.rot){const c=geo.map(S.work.w/2,S.work.h/2);g.translate(c[0],c[1]);g.rotate(-S.rot*Math.PI/180);g.translate(-c[0],-c[1]);}
@@ -4118,7 +4121,7 @@ function showView(){const img=$('view');
   else if(S.view==='compare'){if(!S.strokes)return;if(!S.origPageURL){makeOrigPage(showView);return;}if(S.resultURL)img.src=S.resultURL;img.alt='Pattern with even line width';$('cmpImg').src=S.origPageURL;}
   else{if(S.resultURL)img.src=S.resultURL;img.alt='Pattern with even line width';}
   applyZoom();}
-function applyZoom(){requestAnimationFrame(()=>{placeFixLayer();placeCompare();drawRuler();placePriceLayer();});const mat=$('mat'),img=$('view');mat.classList.toggle('fit',S.zoom==='fit');
+function applyZoom(){requestAnimationFrame(()=>{placeFixLayer();placeCompare();drawRuler();priceDraw();});const mat=$('mat'),img=$('view');mat.classList.toggle('fit',S.zoom==='fit');
   if(S.zoom==='fit'){img.style.width='';img.style.height='';}
   else{const z=+S.zoom;img.onload=()=>{if(S.zoom!=='fit'){img.style.width=img.naturalWidth*z+'px';img.style.height=img.naturalHeight*z+'px';}};
     if(img.complete&&img.naturalWidth){img.style.width=img.naturalWidth*z+'px';img.style.height=img.naturalHeight*z+'px';}}}
@@ -5040,8 +5043,8 @@ $('fixClear').addEventListener('click',()=>{const n=S.fixes.length;if(!n)return;
   openFixPop(`<h3>Clear all fixes?</h3><p>All ${n} fix${n===1?'':'es'} on ${S.name.replace(/[<>&"]/g,'')} will be taken out. Undo can bring them back.</p><div class="row"><button data-act="clear" class="danger">Clear ${n} fix${n===1?'':'es'}</button><button data-act="cancel">Cancel</button></div>`,24,24);
   const pop=$('fixPop');pop.querySelector('[data-act="cancel"]').onclick=closeFixPop;pop.querySelector('[data-act="cancel"]').focus();
   pop.querySelector('[data-act="clear"]').onclick=()=>{const before=S.fixes;S.undo=S.undo||[];S.undo.push(JSON.stringify(S.fixes));S.fixes=[];saveFixes();closeFixPop();afterFixChange(before);$('fixClear').focus();};});
-document.addEventListener('keydown',e=>{if(e.key==='Enter'&&S.areaPending&&!/^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test((e.target||{}).tagName||'')){e.preventDefault();applyPending();return;}if(e.key==='Enter'&&S.tidy&&!/^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test((e.target||{}).tagName||'')){e.preventDefault();applyTidy();return;}if(e.key!=='Escape')return;if(S.tidy){cancelTidy();return;}if(S.drawMode){press=null;setDrawMode(false);drawFixLayer();return;}if(S.symPending){cancelSym();return;}if(S.areaPending){cancelPending();return;}if(S.areaMode){setAreaMode(false);press=null;drawFixLayer();}if(S.mirrorPick){S.mirrorPick=null;S.fixSel=null;drawFixLayer();setStatus('Mirror cancelled');}if(!$('fixPop').hidden)closeFixPop();});
-$('view').addEventListener('load',()=>{placeFixLayer();drawFixLayer();drawRuler();});
+document.addEventListener('keydown',e=>{if(S.priceOn)return;if(e.key==='Enter'&&S.areaPending&&!/^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test((e.target||{}).tagName||'')){e.preventDefault();applyPending();return;}if(e.key==='Enter'&&S.tidy&&!/^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test((e.target||{}).tagName||'')){e.preventDefault();applyTidy();return;}if(e.key!=='Escape')return;if(S.tidy){cancelTidy();return;}if(S.drawMode){press=null;setDrawMode(false);drawFixLayer();return;}if(S.symPending){cancelSym();return;}if(S.areaPending){cancelPending();return;}if(S.areaMode){setAreaMode(false);press=null;drawFixLayer();}if(S.mirrorPick){S.mirrorPick=null;S.fixSel=null;drawFixLayer();setStatus('Mirror cancelled');}if(!$('fixPop').hidden)closeFixPop();});
+$('view').addEventListener('load',()=>{placeFixLayer();drawFixLayer();drawRuler();priceDraw();});
 window.addEventListener('resize',()=>{placeFixLayer();drawRuler();});
 $('rulerBtn').addEventListener('click',()=>{S.ruler=!S.ruler;$('rulerBtn').setAttribute('aria-pressed',String(S.ruler));try{localStorage.setItem('lll-ruler',S.ruler?'1':'');}catch(_){}drawRuler();});
 try{if(localStorage.getItem('lll-ruler')){S.ruler=true;$('rulerBtn').setAttribute('aria-pressed','true');}}catch(_){}
@@ -5470,7 +5473,7 @@ $('penBlue').addEventListener('click',()=>setPen(S.penMode==='b'?null:'b'));
 $('penExact').addEventListener('click',()=>setPen(S.penMode==='e'?null:'e'));
 $('penApply').addEventListener('click',applyPen);
 $('penClear').addEventListener('click',()=>{S.penMarks=[];S.penPreview=[];penBar();drawPen();});
-document.addEventListener('keydown',e=>{if(!S.penMode&&!S.penMarks.length)return;if(/^(INPUT|SELECT|TEXTAREA)$/.test((e.target||{}).tagName||''))return;
+document.addEventListener('keydown',e=>{if(S.priceOn||!S.penMode&&!S.penMarks.length)return;if(/^(INPUT|SELECT|TEXTAREA)$/.test((e.target||{}).tagName||''))return;
   if(e.key==='Enter'&&S.penMarks.length){e.preventDefault();applyPen();}
   else if(e.key==='Escape'&&S.penMode){e.stopImmediatePropagation();setPen(null);}
   else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&S.penMarks.length){e.preventDefault();e.stopImmediatePropagation();S.penMarks.pop();penBar();drawPen();requestPenPreview();}},true);
@@ -5666,7 +5669,12 @@ const PRICE_DEF={method:'foil',minPer:10,setupMin:60,rate:15,countTime:true,wast
 const PRICE_KEY='lll-price';
 function priceLoadSettings(){let v=null;try{v=JSON.parse(localStorage.getItem(PRICE_KEY)||'null');}catch(e){}
   const o=JSON.parse(JSON.stringify(PRICE_DEF));if(v&&typeof v==='object')for(const k in o)if(k in v&&typeof v[k]===typeof o[k]&&(Array.isArray(o[k])===Array.isArray(v[k])))o[k]=v[k];
-  o.glass=o.glass.filter(g=>g&&g.id);o.foil=o.foil.filter(f=>f&&f.id);o.extras=o.extras.filter(x=>x&&x.id);return o;}
+  for(const k of['glass','foil','extras'])o[k]=o[k].map(cleanItem).filter(Boolean);return o;}
+// (an item from this browser or a project file: only plain ids, a real colour, numbers that are numbers)
+function cleanItem(it){if(!it||typeof it!=='object'||typeof it.id!=='string'||!/^[\w-]{1,40}$/.test(it.id))return null;const o={id:it.id,name:String(it.name==null?'':it.name).slice(0,80)};
+  if('color'in it||'sw'in it){o.color=/^#[0-9a-f]{6}$/i.test(it.color)?it.color:'#8fb3d9';o.sw=Math.max(0,+it.sw||12);o.sh=Math.max(0,+it.sh||12);}
+  if('yd'in it)o.yd=Math.max(0,+it.yd||36);o.price=Math.max(0,+it.price||0);
+  if('per'in it){o.per=['panel','piece','inch'].includes(it.per)?it.per:'panel';o.use=['both','foil','came'].includes(it.use)?it.use:'both';}return o;}
 function priceSaveSettings(){try{localStorage.setItem(PRICE_KEY,JSON.stringify(S.pr));}catch(e){}}
 S.pr=priceLoadSettings();S.prTags=[];S.prRun=0;S.prM=null;S.priceOn=false;S.prBrush={kind:'glass',id:null};
 const newId=p=>p+Date.now().toString(36)+Math.floor(Math.random()*1e4).toString(36);
@@ -5677,7 +5685,9 @@ const escH=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 // (a piece's glass is kept as a spot inside it, in the source picture's own pixels, like the fixes: it stays with
 // the piece when the size, the line width or other lines change)
 function tagKey(){return S.fixKey?'lll-tags:'+S.fixKey.replace(/^lll-fixes:/,''):null;}
-function priceLoadTags(){S.prTags=[];const k=tagKey();try{const v=JSON.parse(k&&localStorage.getItem(k)||'[]');if(Array.isArray(v))S.prTags=v.filter(t=>t&&isFinite(t.sx)&&isFinite(t.sy));}catch(e){}
+function priceLoadTags(){S.prTags=[];S.prUndo=[];
+  // (a new pattern: the pieces measured for the last one are gone)
+  if(S.prM&&S.prM.url!==S.resultURL){S.prM=null;S.prRun++;if(S.priceOn){$('priceLayer').innerHTML='';$('pricePanel').innerHTML='<p class="pp-wait">Make the lines first: on the Pattern tab, press Level lines or Change width only. The pieces are measured from the finished lines.</p>';}}const k=tagKey();try{const v=JSON.parse(k&&localStorage.getItem(k)||'[]');if(Array.isArray(v))S.prTags=v.filter(t=>t&&isFinite(t.sx)&&isFinite(t.sy));}catch(e){}
   if(S.prM)priceApplyTags();}
 function priceSaveTags(){const k=tagKey();try{if(k)localStorage.setItem(k,JSON.stringify(S.prTags));}catch(e){}}
 function srcToPage(sx,sy){return pageGeom().map(...outPos(...srcToWork(sx,sy)));}
@@ -5686,7 +5696,7 @@ function priceProjectData(){return{settings:S.pr,tags:S.prTags};}
 function priceProjectLoad(P){if(!P||typeof P!=='object')return;
   // (the project's glass, foil and other materials are added to your list where they are missing; your own
   // prices and rates stay as they are)
-  const s=P.settings||{};for(const k of['glass','foil','extras'])if(Array.isArray(s[k]))for(const it of s[k])if(it&&it.id&&!S.pr[k].some(x=>x.id===it.id))S.pr[k].push(it);
+  const s=P.settings||{};for(const k of['glass','foil','extras'])if(Array.isArray(s[k]))for(const raw of s[k]){const it=cleanItem(raw);if(it&&!S.pr[k].some(x=>x.id===it.id))S.pr[k].push(it);}
   priceSaveSettings();S.prTags=Array.isArray(P.tags)?P.tags.filter(t=>t&&isFinite(t.sx)&&isFinite(t.sy)):[];priceSaveTags();
   if(S.prM)priceApplyTags();if(S.priceOn){priceRail();priceBar();}}
 
@@ -5712,8 +5722,19 @@ async function priceMeasure(){if(!S.resultURL||!S.strokes||!S.go)return;const ur
   const outer=c.outsideLoops.reduce((b,L)=>{const a=loopArea(L);return a>b.a?{L,a}:b;},{L:null,a:0});
   const border=outer.L?loopLen(outer.L):0,sumPer=pieces.reduce((s,p)=>s+p.perim,0);
   const byL=new Map(pieces.map(p=>[p.l,p]));
-  S.prM={url,pieces,byL,lab,GW,GH,ppi,outside,border,interior:Math.max(0,(sumPer-border)/2),panelArea:outer.a,joints:(S.junctions||[]).length,lw};
+  S.prM={url,pieces,byL,lab,GW,GH,ppi,outside,border,interior:Math.max(0,(sumPer-border)/2),panelArea:outer.a,joints:countJoints(),lw};
   priceColours(D);priceApplyTags();priceDraw();priceRenderPanel();}
+// (joints, where came strips meet and are soldered: the places where a line ends on another line, ends close
+// together counted once. Read from the lines themselves, so it is the same whichever way they were made)
+function countJoints(){const P=S.strokes,o=S.offs;if(!P||!o)return 0;const geo=pageGeom(),tol=Math.max(6,2*widthIn()*OUT_PPI),lines=[];
+  for(let s=0;s+1<o.length;s++){if(o[s+1]-o[s]<2)continue;const L=[];let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(let j=o[s];j<o[s+1];j++){const q=geo.map(P[2*j],P[2*j+1]);L.push(q);x0=Math.min(x0,q[0]);y0=Math.min(y0,q[1]);x1=Math.max(x1,q[0]);y1=Math.max(y1,q[1]);}lines.push({L,b:[x0-tol,y0-tol,x1+tol,y1+tol]});}
+  const near=(p,ln)=>{const L=ln.L;if(p[0]<ln.b[0]||p[0]>ln.b[2]||p[1]<ln.b[1]||p[1]>ln.b[3])return false;for(let k=0;k+1<L.length;k++){const a=L[k],b=L[k+1],ex=b[0]-a[0],ey=b[1]-a[1],l2=ex*ex+ey*ey;
+      let t=l2>1e-9?((p[0]-a[0])*ex+(p[1]-a[1])*ey)/l2:0;t=Math.max(0,Math.min(1,t));if(Math.hypot(a[0]+t*ex-p[0],a[1]+t*ey-p[1])<tol)return true;}return false;};
+  const pts=[];lines.forEach((ln,i)=>{const L=ln.L,a=L[0],b=L[L.length-1];if(Math.hypot(a[0]-b[0],a[1]-b[1])<tol)return;
+    for(const p of[a,b])if(lines.some((m,k)=>k!==i&&near(p,m)))pts.push(p);});
+  const used=new Uint8Array(pts.length);let n=0;for(let i=0;i<pts.length;i++){if(used[i])continue;n++;const st=[i];used[i]=1;
+    while(st.length){const a=pts[st.pop()];for(let j=0;j<pts.length;j++)if(!used[j]&&Math.hypot(pts[j][0]-a[0],pts[j][1]-a[1])<2*tol){used[j]=1;st.push(j);}}}
+  return n;}
 // (each piece's colour in your own picture, away from its edges; pieces of about the same colour form a group)
 function priceColours(D){const M=S.prM,src=S.srcRaw&&S.src&&S.srcRaw.width===S.src.width&&S.srcRaw.height===S.src.height?S.srcRaw:S.src;if(!src||!S.crop)return;
   const geo=pageGeom(),f=M.ppi/OUT_PPI,c=document.createElement('canvas');c.width=M.GW;c.height=M.GH;const g=c.getContext('2d',{willReadFrequently:true});
@@ -5736,7 +5757,7 @@ function priceColours(D){const M=S.prM,src=S.srcRaw&&S.src&&S.srcRaw.width===S.s
   M.groups=groups.sort((a,b)=>b.w-a.w);}
 const hex=c=>'#'+c.map(v=>Math.round(Math.max(0,Math.min(255,v))).toString(16).padStart(2,'0')).join('');
 function priceApplyTags(){const M=S.prM;if(!M)return;for(const p of M.pieces){p.g=null;p.f=null;p.tag=null;}
-  for(const t of S.prTags){const q=srcToPage(t.sx,t.sy),p=pieceAt(q[0],q[1],0);if(!p)continue;if(t.g)p.g=t.g;if(t.f)p.f=t.f;p.tag=t;}}
+  for(const t of S.prTags){const q=srcToPage(t.sx,t.sy),p=pieceAt(q[0],q[1],2);if(!p)continue;if(t.g)p.g=t.g;if(t.f)p.f=t.f;p.tag=t;}}
 function pieceAt(px,py,reach){const M=S.prM;if(!M)return null;const gx=Math.round(px/OUT_PPI*M.ppi+1),gy=Math.round(py/OUT_PPI*M.ppi+1);
   for(let r=0;r<=reach;r++)for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){if(Math.max(Math.abs(dx),Math.abs(dy))!==r)continue;const x=gx+dx,y=gy+dy;if(x<0||y<0||x>=M.GW||y>=M.GH)continue;
     const p=M.byL.get(M.lab[y*M.GW+x]);if(p)return p;}return null;}
@@ -5811,8 +5832,8 @@ function priceRail(){const P=S.pr,R=$('priceRail');
 {const R=$('priceRail');
   const changed=(rail)=>{priceSaveSettings();if(rail)priceRail();priceBar();priceDraw();priceRenderPanel();};
   R.addEventListener('input',e=>{const t=e.target,P=S.pr;
-    if(t.dataset.k){if(t.type==='checkbox')P[t.dataset.k]=t.checked;else P[t.dataset.k]=t.value===''?0:+t.value;changed(false);return;}
-    const it=t.closest('.pr-item');if(it&&t.dataset.f){const o=P[it.dataset.list].find(x=>x.id===it.dataset.id);if(!o)return;o[t.dataset.f]=t.type==='number'?(t.value===''?0:+t.value):t.value;
+    if(t.dataset.k){if(t.type==='checkbox')P[t.dataset.k]=t.checked;else P[t.dataset.k]=Math.max(0,+t.value||0);changed(false);return;}
+    const it=t.closest('.pr-item');if(it&&t.dataset.f){const o=P[it.dataset.list].find(x=>x.id===it.dataset.id);if(!o)return;o[t.dataset.f]=t.type==='number'?Math.max(0,+t.value||0):t.value;
       const per=it.querySelector('.pr-per');if(per)per.textContent=it.dataset.list==='glass'?money((+o.price||0)/Math.max(1e-6,(+o.sw||12)*(+o.sh||12))*144)+'/sq ft':((+o.price||0)/Math.max(1e-6,(+o.yd||36)*36)*100).toFixed(2)+'¢/in';changed(false);}});
   R.addEventListener('change',e=>{const t=e.target;if(t.dataset.deffoil){S.pr.defFoil=t.dataset.deffoil;changed(false);}});
   R.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const P=S.pr;
@@ -5821,18 +5842,28 @@ function priceRail(){const P=S.pr,R=$('priceRail');
       if(L==='glass'){const used=P.glass.length,cols=['#c0392b','#e67e22','#f1c40f','#27ae60','#2980b9','#8e44ad','#16a085','#7f8c8d'];P.glass.push({id,name:'Glass '+(used+1),color:cols[used%cols.length],sw:12,sh:12,price:18});S.prBrush={kind:'glass',id};}
       else if(L==='foil')P.foil.push({id,name:'Foil',yd:36,price:12.99});else P.extras.push({id,name:'',price:0,per:'panel',use:'both'});
       changed(true);const n=R.querySelector(`.pr-item[data-id="${id}"] input[data-f="name"]`);if(n){n.focus();n.select();}return;}
-    if(b.dataset.del){const L=b.dataset.del,id=b.dataset.id;P[L]=P[L].filter(x=>x.id!==id);if(L==='foil'&&P.defFoil===id)P.defFoil=P.foil[0]?P.foil[0].id:'';if(S.prBrush.id===id)S.prBrush.id=null;changed(true);}});}
+    if(b.dataset.del){const L=b.dataset.del,id=b.dataset.id;
+      // (a glass on pieces already: the first click asks, naming it and how many pieces lose it)
+      const on=L==='glass'&&S.prM?S.prM.pieces.filter(p=>p.g===id).length:L==='glass'?S.prTags.filter(t=>t.g===id).length:0;
+      if(on&&b.dataset.sure!=='1'){const it=P.glass.find(x=>x.id===id);b.dataset.sure='1';b.classList.add('sure');b.textContent='Remove '+(it&&it.name?it.name:'this glass')+' from '+on+' piece'+(on>1?'s':'')+'?';
+        setTimeout(()=>{if(b.isConnected&&b.dataset.sure==='1'){b.dataset.sure='';b.classList.remove('sure');b.textContent='×';}},5000);return;}
+      if(L==='glass'){priceUndoPush();S.prTags.forEach(t=>{if(t.g===id)delete t.g;if(t.f===id)delete t.f;});S.prTags=S.prTags.filter(t=>t.g||t.f);priceSaveTags();if(S.prM)priceApplyTags();}
+      P[L]=P[L].filter(x=>x.id!==id);if(L==='foil'&&P.defFoil===id)P.defFoil=P.foil[0]?P.foil[0].id:'';if(S.prBrush.id===id)S.prBrush.id=null;changed(true);}});}
 
+// (undo for giving pieces their glass: what the pieces had before each click, drag or colour choice)
+function priceUndoPush(){S.prUndo=S.prUndo||[];S.prUndo.push(JSON.stringify(S.prTags));if(S.prUndo.length>60)S.prUndo.shift();}
+function priceUndo(){if(!S.prUndo||!S.prUndo.length)return;S.prTags=JSON.parse(S.prUndo.pop());priceSaveTags();priceApplyTags();priceBar();priceDraw();priceRenderPanel();}
+document.addEventListener('keydown',e=>{if(!S.priceOn||!(e.ctrlKey||e.metaKey)||e.key.toLowerCase()!=='z'||e.shiftKey)return;if(/^(INPUT|SELECT|TEXTAREA)$/.test((e.target||{}).tagName||''))return;e.preventDefault();priceUndo();});
 // (the bar over the picture: which glass (or foil) a click gives a piece)
 function priceBar(){const B=$('priceBar'),P=S.pr,br=S.prBrush,list=br.kind==='foil'?P.foil:P.glass;
   if(br.id&&!list.some(x=>x.id===br.id))br.id=null;if(br.id===null&&list.length&&br.kind==='glass'&&!br.chose)br.id=list[0].id;
   let h=`<span class="pb-lab">Click or drag across pieces to give them</span>`;
   if(P.method==='foil')h+=`<div class="seg" role="group" aria-label="What a click sets"><button data-kind="glass" aria-pressed="${br.kind==='glass'}">glass</button><button data-kind="foil" aria-pressed="${br.kind==='foil'}">foil</button></div>`;
-  h+=`<div class="pb-chips" role="group" aria-label="${br.kind==='foil'?'Foil':'Glass'} to give">`+(list.length?list.map(x=>`<button data-brush="${x.id}" aria-pressed="${br.id===x.id}">${br.kind==='glass'?`<span class="sw" style="background:${escH(x.color||'#8fb3d9')}"></span>`:''}${escH(x.name||'(no name)')}</button>`).join(''):'<span class="hint">'+(br.kind==='glass'?'Add your glass in the list on the left first.':'Add a foil on the left first.')+'</span>')+
+  h+=`<div class="pb-chips" role="group" aria-label="${br.kind==='foil'?'Foil':'Glass'} to give">`+(list.length?list.map(x=>`<button data-brush="${x.id}" title="${escH(x.name||'')}" aria-pressed="${br.id===x.id}">${br.kind==='glass'?`<span class="sw" style="background:${escH(x.color||'#8fb3d9')}"></span>`:''}<span class="nm">${escH(x.name||'(no name)')}</span></button>`).join(''):'<span class="hint">'+(br.kind==='glass'?'Add your glass in the list on the left first.':'Add a foil on the left first.')+'</span>')+
     `<button data-brush="" aria-pressed="${br.id===null&&br.chose===true}" title="${br.kind==='glass'?'Take the glass off a piece':'Back to the usual foil'}">${br.kind==='glass'?'no glass':'usual foil'}</button></div>`;
-  h+=`<label class="check pb-nums"><input type="checkbox" id="prNums"${P.nums?' checked':''}><span>Numbers</span></label>`;
+  h+=`<button id="prUndo"${S.prUndo&&S.prUndo.length?'':' disabled'} title="Undo the last pieces given a glass (Ctrl+Z)">Undo</button><label class="check pb-nums"><input type="checkbox" id="prNums"${P.nums?' checked':''}><span>Numbers</span></label>`;
   B.innerHTML=h;}
-$('priceBar').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+$('priceBar').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='prUndo'){priceUndo();return;}
   if(b.dataset.kind){S.prBrush={kind:b.dataset.kind,id:null,chose:b.dataset.kind==='foil'};priceBar();priceDraw();return;}
   if('brush' in b.dataset){S.prBrush.id=b.dataset.brush||null;S.prBrush.chose=true;priceBar();}});
 $('priceBar').addEventListener('change',e=>{if(e.target.id==='prNums'){S.pr.nums=e.target.checked;priceSaveSettings();priceDraw();}});
@@ -5856,9 +5887,11 @@ function priceDraw(){const L=$('priceLayer');if(!S.priceOn){return;}placePriceLa
   const hit=e=>{const q=at(e),p=pieceAt(q[0],q[1],3);if(!p)return;const br=S.prBrush;
     if(br.kind==='glass'&&!br.id&&!br.chose&&!S.pr.glass.length){$('note').textContent='Add your glass in the list on the left first, then click pieces to give them that glass.';return;}
     if(priceSet(p,br.kind,br.id)){paint.changed=true;const el=document.getElementById('pc'+p.n);if(el){const f=pieceFill(p);el.setAttribute('fill',f.fill);el.setAttribute('class',f.cls);}}};
-  L.addEventListener('pointerdown',e=>{if(e.button!==0||!S.prM)return;paint={changed:false};L.setPointerCapture(e.pointerId);hit(e);e.preventDefault();});
+  L.addEventListener('pointerdown',e=>{if(e.button!==0||!S.prM)return;
+    // (a box still being typed in on the left lets go, so Ctrl+Z after painting undoes the painting)
+    const ae=document.activeElement;if(ae&&ae!==document.body&&ae.blur)ae.blur();priceUndoPush();paint={changed:false};L.setPointerCapture(e.pointerId);hit(e);e.preventDefault();});
   L.addEventListener('pointermove',e=>{if(paint)hit(e);else{const q=at(e),p=pieceAt(q[0],q[1],1);L.title=p?priceTip(p):'';}});
-  const end=()=>{if(paint&&paint.changed){priceSaveTags();priceRenderPanel();}paint=null;};
+  const end=()=>{if(paint&&paint.changed){priceSaveTags();priceRenderPanel();priceBar();}else if(paint)S.prUndo.pop();paint=null;};
   L.addEventListener('pointerup',end);L.addEventListener('pointercancel',end);}
 function priceTip(p){const g=p.g&&S.pr.glass.find(x=>x.id===p.g);return'Piece '+p.n+': '+(g?g.name:'no glass yet')+', '+num(p.area,2)+' sq in, '+num(p.perim,1)+' in round the edge';}
 
@@ -5884,13 +5917,15 @@ function priceRenderPanel(){const E=$('pricePanel');if(!S.priceOn)return;const M
     C.glassRows.map(r=>`<tr><td>${r.g?`<span class="sw" style="background:${escH(r.g.color)}"></span>${escH(r.g.name)}`:'<span class="sw stripe"></span>No glass yet'}</td><td>${r.n}</td><td>${num(r.need,1)} sq in${r.sheets!=null?'<span>'+num(r.sheets,2)+' sheet'+(Math.abs(r.sheets-1)<0.005?'':'s')+'</span>':''}</td><td>${money(r.cost)}</td></tr>`).join('')+`</tbody></table><p class="hint">Glass is counted out to the middle of each line, plus ${+P.waste||0}% for cutting waste.</p></div>`;
   h+=`<div class="pp-actions"><button class="primary" id="prSave">Save price sheet</button><button id="prPrint">Print price sheet</button></div>`;
   h+=`<details class="pp-sec"><summary>Every piece</summary><table class="pp-tbl list pieces"><thead><tr><th>No.</th><th>Glass</th><th>Area</th><th>Edge</th></tr></thead><tbody>`+
-    M.pieces.map(p=>{const g=p.g&&P.glass.find(x=>x.id===p.g);return`<tr><td>${p.n}</td><td>${g?`<span class="sw" style="background:${escH(g.color)}"></span>${escH(g.name)}`:'—'}</td><td>${num(p.area,2)} sq in</td><td>${num(p.perim,1)} in</td></tr>`;}).join('')+`</tbody></table></details>`;
+    M.pieces.map(p=>{const g=p.g&&P.glass.find(x=>x.id===p.g);return`<tr><td>${p.n}</td><td>${g?`<span class="sw" style="background:${escH(g.color)}"></span>`:'<span class="sw stripe"></span>'}<select data-piece="${p.n}" aria-label="Glass for piece ${p.n}"><option value="">no glass</option>${P.glass.map(x=>`<option value="${x.id}"${x.id===p.g?' selected':''}>${escH(x.name)}</option>`).join('')}</select></td><td>${num(p.area,2)} sq in</td><td>${num(p.perim,1)} in</td></tr>`;}).join('')+`</tbody></table></details>`;
   h+=`<p class="hint">Measured from the finished lines at ${fit2(wIn)} × ${fit2(hIn)} in with ${widthIn().toFixed(3)} in lines: glass is counted out to the middle of each line; ${num(M.interior,0)} in of seams inside, ${num(M.border,0)} in round the border${P.method==='came'?', '+M.joints+' joints':''}.</p>`;
   const open=[...E.querySelectorAll('details')].map(d=>d.open);E.innerHTML=h;E.querySelectorAll('details').forEach((d,i)=>{if(open[i]!=null)d.open=open[i];});}
-$('pricePanel').addEventListener('change',e=>{const t=e.target;if(t.dataset.grp==null)return;const M=S.prM,g=M&&M.groups[+t.dataset.grp];if(!g)return;let id=t.value;if(!id)return;
+$('pricePanel').addEventListener('change',e=>{const t=e.target;
+  if(t.dataset.piece){const p=S.prM&&S.prM.pieces[+t.dataset.piece-1];if(!p)return;priceUndoPush();priceSet(p,'glass',t.value||null);priceSaveTags();priceBar();priceDraw();priceRenderPanel();const n=document.querySelector(`[data-piece="${p.n}"]`);if(n)n.focus();return;}
+  if(t.dataset.grp==null)return;const M=S.prM,g=M&&M.groups[+t.dataset.grp];if(!g)return;let id=t.value;if(!id)return;
   if(id==='+'){id=newId('g');S.pr.glass.push({id,name:'Glass '+(S.pr.glass.length+1),color:hex(g.col),sw:12,sh:12,price:18});priceSaveSettings();priceRail();
     $('note').textContent='Added a new glass in that colour: give it its name and price in the Glass list on the left.';}
-  for(const p of g.pieces)priceSet(p,'glass',id);priceSaveTags();S.prBrush={kind:'glass',id,chose:true};priceBar();priceDraw();priceRenderPanel();});
+  priceUndoPush();for(const p of g.pieces)priceSet(p,'glass',id);priceSaveTags();S.prBrush={kind:'glass',id,chose:true};priceBar();priceDraw();priceRenderPanel();});
 $('pricePanel').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
   if(b.id==='prSave'){const name=S.name+'-price-sheet.pdf',tgt=saveTarget('pdf',name);$('note').textContent='Making the price sheet…';const bytes=await priceSheet();if(!bytes)return;await save(new Blob([bytes],{type:'application/pdf'}),'pdf',tgt,name);}
   if(b.id==='prPrint'){$('note').textContent='Making the price sheet…';const bytes=await priceSheet();if(!bytes)return;priceOpenPrint(bytes);}});
@@ -5905,13 +5940,20 @@ function priceOpenPrint(bytes){const url=URL.createObjectURL(new Blob([bytes],{t
 // and the list of pieces ----
 async function priceSheet(){const M=S.prM,C=priceCalc(),P=S.pr;if(!M||!C)return null;
   const pt=72,PW=PRINT.pw*pt,PH=PRINT.ph*pt,L=54,R=PW-54,pages=[];
-  const t=(x,y,s,str,right)=>{str=String(str).replace(/×/g,'x').replace(/¢/g,'c').replace(/—|–/g,'-');const w=right?String(str).replace(/[^\x20-\x7e]/g,'').length*s*0.5:0;return'BT /F1 '+s+' Tf '+(x-w).toFixed(1)+' '+y.toFixed(1)+' Td '+pdfStr(str)+' Tj ET\n';};
+  // (text in the sheet's own font: accented letters are written in its Latin-1 code, curly quotes made straight,
+  // anything it has no letter for left out; names cut short so they stay in their column)
+  const enc=(str,max)=>{str=String(str).replace(/×/g,'x').replace(/¢/g,'c').replace(/[—–]/g,'-').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[^\x20-\x7e\xa0-\xff]/g,'');
+    if(max&&str.length>max)str=str.slice(0,max-1)+'.';return str;};
+  const lit=str=>'('+str.replace(/[\\()]/g,m=>'\\'+m).replace(/[\xa0-\xff]/g,c=>'\\'+c.charCodeAt(0).toString(8))+')';
+  const t=(x,y,s,str,right,max)=>{str=enc(str,max);const w=right?str.length*s*0.5:0;return'BT /F1 '+s+' Tf '+(x-w).toFixed(1)+' '+y.toFixed(1)+' Td '+lit(str)+' Tj ET\n';};
   const name=S.name.replace(/-\d.*$/,'')||S.name,z=sizeIn(),date=new Date().toLocaleDateString();
   // page 1: the price
   {let o='0 g\n'+t(L,PH-64,18,name+': price sheet')+t(L,PH-84,10,date+'   Panel '+fit2(z.w)+' x '+fit2(z.h)+' in, '+C.n+' pieces, '+(P.method==='came'?'lead came':'copper foil')+', lines '+widthIn().toFixed(3)+' in');
     let y=PH-124;o+=t(L,y,13,'Price to sell')+t(R,y,13,money(C.price),true);y-=18;o+=t(L,y,11,'Your cost ('+(P.countTime?'materials, overhead and your time':'materials and overhead')+')')+t(R,y,11,money(C.mine),true);y-=30;
     o+=t(L,y,11,'How it adds up');y-=6;o+='0.7 G 0.5 w '+L+' '+y+' m '+R+' '+y+' l S 0 G\n';y-=16;
-    const row=(a,b,c,s)=>{o+=t(L,y,s||10,a)+(b?t(L+150,y,8.5,b):'')+t(R,y,s||10,c,true);y-=15;};
+    // (a long list carries on onto a page of its own)
+    const brk=()=>{if(y>=60)return;pages.push({ops:o});o='0 g\n'+t(L,PH-50,11,name+': price sheet, continued');y=PH-80;};
+    const row=(a,b,c,s)=>{brk();o+=t(L,y,s||10,a,false,26)+(b?t(L+150,y,8.5,b,false,72):'')+t(R,y,s||10,c,true);y-=15;};
     for(const r of C.rows)row(r.k,r.d,money(r.c));
     o+='0.7 G '+L+' '+(y+10)+' m '+R+' '+(y+10)+' l S 0 G\n';row('Materials','',money(C.mat));
     row('Labor','('+C.n+' x '+(+P.minPer||0)+' min + '+(+P.setupMin||0)+' min) = '+num(C.hrs,2)+' hr x '+money(+P.rate||0),money(C.labor));
@@ -5920,10 +5962,10 @@ async function priceSheet(){const M=S.prM,C=priceCalc(),P=S.pr;if(!M||!C)return 
     y-=6;o+=t(L,y,8.5,'Cross-check: '+money(+P.sqftRate||0)+' per sq ft would be '+money(C.bySqft)+'; '+money(+P.pieceRate||0)+' a piece plus materials would be '+money(C.byPiece)+'.');y-=30;
     o+=t(L,y,11,'Glass to cut');y-=6;o+='0.7 G '+L+' '+y+' m '+R+' '+y+' l S 0 G\n';y-=16;
     o+=t(L+16,y,8.5,'Glass')+t(L+220,y,8.5,'Pieces',true)+t(L+300,y,8.5,'Area, sq in',true)+t(L+390,y,8.5,'With waste',true)+t(R,y,8.5,'Cost',true);y-=15;
-    for(const r of C.glassRows){if(y<60)break;const col=r.g?r.g.color:'#ffffff',rgb=[1,3,5].map(i=>parseInt((col||'#ffffff').slice(i,i+2),16)/255||0);
+    for(const r of C.glassRows){brk();const col=r.g?r.g.color:'#ffffff',rgb=[1,3,5].map(i=>parseInt((col||'#ffffff').slice(i,i+2),16)/255||0);
       o+=rgb.map(v=>v.toFixed(3)).join(' ')+' rg '+L+' '+(y-2)+' 10 10 re f 0 g 0.5 w '+L+' '+(y-2)+' 10 10 re S\n';
-      o+=t(L+16,y,10,r.g?r.g.name:'No glass yet')+t(L+220,y,10,r.n,true)+t(L+300,y,10,num(r.area,1),true)+t(L+390,y,10,num(r.need,1)+(r.sheets!=null?'  ('+num(r.sheets,2)+' sh)':''),true)+t(R,y,10,money(r.cost),true);y-=15;}
-    y-=14;o+=t(L,Math.max(40,y),8,'Glass is counted out to the middle of each lead line. Seams inside: '+num(M.interior,0)+' in; border: '+num(M.border,0)+' in'+(P.method==='came'?'; joints: '+M.joints:'')+'.');
+      o+=t(L+16,y,10,r.g?r.g.name:'No glass yet',false,32)+t(L+220,y,10,r.n,true)+t(L+300,y,10,num(r.area,1),true)+t(L+390,y,10,num(r.need,1)+(r.sheets!=null?'  ('+num(r.sheets,2)+' sh)':''),true)+t(R,y,10,money(r.cost),true);y-=15;}
+    y-=14;brk();o+=t(L,y,8,'Glass is counted out to the middle of each lead line. Seams inside: '+num(M.interior,0)+' in; border: '+num(M.border,0)+' in'+(P.method==='came'?'; joints: '+M.joints:'')+'.');
     pages.push({ops:o});}
   // page 2: the pattern, every piece in its glass's colour and numbered
   {const img=new Image();img.src=M.url;await img.decode();const aw=(PRINT.pw-1)*pt,ah=(PRINT.ph-1.4)*pt,sc=Math.min(aw/img.naturalWidth,ah/img.naturalHeight),dpi=200,
@@ -5940,7 +5982,7 @@ async function priceSheet(){const M=S.prM,C=priceCalc(),P=S.pr;if(!M||!C)return 
   // pages 3 on: every piece
   {const per=46;for(let s=0;s<M.pieces.length;s+=per){let o='0 g\n'+t(L,PH-50,11,name+': every piece'+(M.pieces.length>per?' ('+(s/per+1)+' of '+Math.ceil(M.pieces.length/per)+')':''));let y=PH-76;
       o+=t(L+24,y,8.5,'No.',true)+t(L+40,y,8.5,'Glass')+t(L+330,y,8.5,'Area, sq in',true)+t(L+430,y,8.5,'Edge, in',true);y-=6;o+='0.7 G 0.5 w '+L+' '+y+' m '+R+' '+y+' l S 0 G\n';y-=14;
-      for(const p of M.pieces.slice(s,s+per)){const g=p.g&&P.glass.find(x=>x.id===p.g);o+=t(L+24,y,10,p.n,true)+t(L+40,y,10,g?g.name:'-')+t(L+330,y,10,num(p.area,2),true)+t(L+430,y,10,num(p.perim,1),true);y-=14;}
+      for(const p of M.pieces.slice(s,s+per)){const g=p.g&&P.glass.find(x=>x.id===p.g);o+=t(L+24,y,10,p.n,true)+t(L+40,y,10,g?g.name:'-',false,44)+t(L+330,y,10,num(p.area,2),true)+t(L+430,y,10,num(p.perim,1),true);y-=14;}
       pages.push({ops:o});}}
   return pdfBytes(pages);}
 
