@@ -10,14 +10,14 @@ const PRICE_DEF={method:'foil',minPer:10,setupMin:60,rate:15,countTime:true,wast
   cameHft:6,cameHprice:6.95,cameUft:6,cameUprice:5.95,cameWaste:10,
   extras:[{id:'x1',name:'Flux',price:1,per:'panel',use:'both'},{id:'x2',name:'Patina',price:1,per:'panel',use:'both'},
     {id:'x3',name:'Cleaner',price:0.5,per:'panel',use:'both'},{id:'x4',name:'Cement and whiting',price:2,per:'panel',use:'came'}],
-  sqftRate:50,pieceRate:4,nums:true};
+  sqftRate:50,pieceRate:4,nums:true,layGap:0.25,layEdge:0.25};
 const PRICE_KEY='lll-price';
 function priceLoadSettings(){let v=null;try{v=JSON.parse(localStorage.getItem(PRICE_KEY)||'null');}catch(e){}
   const o=JSON.parse(JSON.stringify(PRICE_DEF));if(v&&typeof v==='object')for(const k in o)if(k in v&&typeof v[k]===typeof o[k]&&(Array.isArray(o[k])===Array.isArray(v[k])))o[k]=v[k];
   for(const k of['glass','foil','extras'])o[k]=o[k].map(cleanItem).filter(Boolean);return o;}
 // (an item from this browser or a project file: only plain ids, a real colour, numbers that are numbers)
 function cleanItem(it){if(!it||typeof it!=='object'||typeof it.id!=='string'||!/^[\w-]{1,40}$/.test(it.id))return null;const o={id:it.id,name:String(it.name==null?'':it.name).slice(0,80)};
-  if('color'in it||'sw'in it){o.color=/^#[0-9a-f]{6}$/i.test(it.color)?it.color:'#8fb3d9';o.sw=Math.max(0,+it.sw||12);o.sh=Math.max(0,+it.sh||12);}
+  if('color'in it||'sw'in it){o.color=/^#[0-9a-f]{6}$/i.test(it.color)?it.color:'#8fb3d9';o.sw=Math.max(0,+it.sw||12);o.sh=Math.max(0,+it.sh||12);o.grain=!!it.grain;o.rough=!!it.rough;if(['strips','pairs','tight'].includes(it.lay))o.lay=it.lay;}
   if('yd'in it)o.yd=Math.max(0,+it.yd||36);o.price=Math.max(0,+it.price||0);
   if('per'in it){o.per=['panel','piece','inch'].includes(it.per)?it.per:'panel';o.use=['both','foil','came'].includes(it.use)?it.use:'both';}return o;}
 function priceSaveSettings(){try{localStorage.setItem(PRICE_KEY,JSON.stringify(S.pr));}catch(e){}}
@@ -148,8 +148,6 @@ function setPriceTab(on){S.priceOn=on;document.querySelector('.app').classList.t
     priceRail();priceBar();if(!S.go||!S.strokes){$('pricePanel').innerHTML='<p class="pp-wait">Make the lines first: on the Pattern tab, press Level lines or Change width only. The pieces are measured from the finished lines.</p>';priceDraw();}else priceMeasure();}
   else{$('priceLayer').innerHTML='';drawFixLayer();}
   applyZoom();}
-$('tabPattern').addEventListener('click',()=>setPriceTab(false));
-$('tabPrice').addEventListener('click',()=>setPriceTab(true));
 
 // (the left rail: how you work, your rates and your price list)
 function priceRail(){const P=S.pr,R=$('priceRail');

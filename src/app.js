@@ -288,7 +288,7 @@ function render(){if(!S.strokes)return;const geo=pageGeom(),holdAt=S.holdN||0;
     if(S.overlayURL){URL.revokeObjectURL(S.overlayURL);S.overlayURL=null;}
     if(S.origPageURL&&S.origPageKey!==origPageKey()){URL.revokeObjectURL(S.origPageURL);S.origPageURL=null;}
     // (unless a newer change came in while this picture was being made: that one will turn them back on)
-    if((S.holdN||0)===holdAt&&!S.running)SAVES.forEach(id=>$(id).disabled=false);showView();if(S.checkOn)runCheck();if(S.priceOn)priceMeasure();},'image/png');
+    if((S.holdN||0)===holdAt&&!S.running)SAVES.forEach(id=>$(id).disabled=false);showView();if(S.checkOn)runCheck();if(S.priceOn)priceMeasure();if(S.layoutOn)layoutShow();},'image/png');
   S.svg=buildSVG(geo);showStats(geo);}
 
 // ---- before and after: the original on the left of a divider, the new lines on the right ----
@@ -1511,19 +1511,20 @@ function pdfBytes(pages){// pages: [{ops:string, img?:{w,h,jpg:Uint8Array}}], le
   push(x+'trailer\n<< /Size '+N+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n');
   const out=new Uint8Array(len);let o=0;for(const u of parts){out.set(u,o);o+=u.length;}return out;}
 const pdfStr=t=>'('+String(t).replace(/[\\()]/g,m=>'\\'+m).replace(/[^\x20-\x7e]/g,'')+')';
-async function printPages(){const geo=exactGeo(),f=PRINT.ppi/OUT_PPI,big=drawPage(geo,f);if(!big)return null;
-  const Wi=geo.pw/OUT_PPI,Hi=geo.ph/OUT_PPI;   // the panel, inches
+// (opt, for something other than the pattern: {big: the picture at PRINT.ppi, Wi, Hi: its size in inches, title, what, tag})
+async function printPages(opt){opt=opt||{};const geo=opt.big?null:exactGeo(),f=PRINT.ppi/OUT_PPI,big=opt.big||drawPage(geo,f);if(!big)return null;
+  const Wi=opt.big?opt.Wi:geo.pw/OUT_PPI,Hi=opt.big?opt.Hi:geo.ph/OUT_PPI;   // the panel, inches
   const tryLay=(pw,ph)=>{const cw=pw-2*PRINT.m,ch=ph-2*PRINT.m,sw=cw-PRINT.ov,sh=ch-PRINT.ov;
     const nc=Math.max(1,Math.ceil((Wi-PRINT.ov)/sw-1e-9)),nr=Math.max(1,Math.ceil((Hi-PRINT.ov)/sh-1e-9));return{pw,ph,cw,ch,sw,sh,nc,nr,n:nc*nr};};
   const a=tryLay(PRINT.pw,PRINT.ph),b=tryLay(PRINT.ph,PRINT.pw),L=b.n<a.n?b:a,land=L===b;
   // (the panel centred on the pages it covers)
   const ox=(L.nc*L.sw+PRINT.ov-Wi)/2,oy=(L.nr*L.sh+PRINT.ov-Hi)/2;
-  const pages=[],pt=72,PH=PRINT.ph*pt,PW=PRINT.pw*pt,name=S.name.replace(/-\d.*$/,'')||S.name;
+  const pages=[],pt=72,PH=PRINT.ph*pt,PW=PRINT.pw*pt,name=opt.title||S.name.replace(/-\d.*$/,'')||S.name,tag=opt.tag?opt.tag+' ':'';
   // page placement: portrait page; for landscape tiles the picture is turned a quarter turn on the page
   const tile=document.createElement('canvas'),tg=tile.getContext('2d');
   // (cover page: the layout and the check square)
   {let o='0 g\nBT /F1 16 Tf 54 '+(PH-72)+' Td '+pdfStr(name+': full size print')+' Tj ET\n';
-    const lines=['Panel '+fit2(Wi)+' x '+fit2(Hi)+' in, lead lines '+widthIn().toFixed(3)+' in, on '+L.n+' letter page'+(L.n>1?'s':'')+' ('+L.nr+' row'+(L.nr>1?'s':'')+' of '+L.nc+')'+(land?', pages printed sideways.':'.'),
+    const lines=[(opt.what||'Panel')+' '+fit2(Wi)+' x '+fit2(Hi)+' in, '+(opt.big?'':'lead lines '+widthIn().toFixed(3)+' in, ')+'on '+L.n+' letter page'+(L.n>1?'s':'')+' ('+L.nr+' row'+(L.nr>1?'s':'')+' of '+L.nc+')'+(land?', pages printed sideways.':'.'),
       'Print at Actual size / 100% (not Fit to page). Check the square below measures exactly 1 inch.',
       'Each page is named by its row letter and column number. Pages share a 1/2 inch strip with the page to their',
       'right and the page below. Cut the margin off along the dashed line at the left and top of each page that has a',
@@ -1558,11 +1559,11 @@ async function printPages(){const geo=exactGeo(),f=PRINT.ppi/OUT_PPI,big=drawPag
     o+='0.5 G 0.5 w '+ln([0,0],[L.cw,0])+ln([L.cw,0],[L.cw,L.ch])+ln([L.cw,L.ch],[0,L.ch])+ln([0,L.ch],[0,0]);
     o+='[4 3] 0 d 0 G 0.8 w ';if(c>0)o+=ln([0,-PRINT.m],[0,L.ch+PRINT.m]);if(r>0)o+=ln([-PRINT.m,0],[L.cw+PRINT.m,0]);o+='[] 0 d\n';
     // label in the margin, upright on the sheet
-    const lab=String.fromCharCode(65+r)+(c+1),info=lab+'   row '+(r+1)+' of '+L.nr+', column '+(c+1)+' of '+L.nc+(c>0||r>0?'   cut along the dashed line'+(c>0&&r>0?'s':'')+', overlap the page '+(c>0?'to the left':'')+(c>0&&r>0?' and ':'')+(r>0?'above':''):'')+(land?'   (pattern printed sideways: turn the page a quarter turn to the right)':'');
+    const lab=tag+String.fromCharCode(65+r)+(c+1),info=lab+'   row '+(r+1)+' of '+L.nr+', column '+(c+1)+' of '+L.nc+(c>0||r>0?'   cut along the dashed line'+(c>0&&r>0?'s':'')+', overlap the page '+(c>0?'to the left':'')+(c>0&&r>0?' and ':'')+(r>0?'above':''):'')+(land?'   (pattern printed sideways: turn the page a quarter turn to the right)':'');
     o+='0 g BT /F1 8 Tf '+(PRINT.m*pt+4)+' '+(PRINT.ph*pt-PRINT.m*pt+5)+' Td '+pdfStr(info)+' Tj ET\n';
     o+='BT /F1 22 Tf '+(PRINT.pw*pt-PRINT.m*pt-60)+' '+(PRINT.m*pt+8)+' Td 0.6 g '+pdfStr(lab)+' Tj ET\n';
     pages.push({ops:o,img:{w:tw,h:th,jpg}});}
-  big.width=big.height=0;return{bytes:pdfBytes(pages),n:L.n,nr:L.nr,nc:L.nc};}
+  big.width=big.height=0;return{bytes:opt.big?null:pdfBytes(pages),pages,n:L.n,nr:L.nr,nc:L.nc};}
 $('savePrint').addEventListener('click',async()=>{if(!S.strokes)return;const name=S.name+'-'+fit2(sizeIn().w)+'x'+fit2(sizeIn().h)+'in-print-letter.pdf',tgt=saveTarget('pdf',name);
   $('note').textContent='Laying the pattern out on letter pages…';await new Promise(r=>setTimeout(r,30));
   const r=await printPages();if(!r){$('note').textContent='This browser could not draw the pattern that large.';return;}
@@ -1889,4 +1890,5 @@ function markFixes(PUR,BLU,w,h,toW,cell){const pts=S.strokes,offs=S.offs,lwW=Mat
   return{fixes,np,nb};}
 
 /*@@price.js@@*/
+/*@@layout.js@@*/
 })();

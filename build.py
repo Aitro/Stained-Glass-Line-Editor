@@ -9,6 +9,7 @@ The page is src/page.html with three markers filled in:
   /*@@worker.js@@*/   <- every file in src/worker/, in name order (01-, 02-, ...)
   /*@@app.js@@*/      <- src/app.js
   /*@@price.js@@*/    <- src/price.js (the Price tab; its marker sits at the end of app.js, inside its scope)
+  /*@@layout.js@@*/   <- src/layout.js (the Cut layout tab, after price.js)
 Each file in src/worker/ starts with a short description and a dashed line; those two lines
 are left out of the built page. The worker files are pieces of one script, joined in order.
 """
@@ -38,7 +39,8 @@ def build():
     for marker, text in (('/*@@styles.css@@*/', read(os.path.join(SRC, 'styles.css'))),
                          ('/*@@worker.js@@*/', worker),
                          ('/*@@app.js@@*/', read(os.path.join(SRC, 'app.js'))),
-                         ('/*@@price.js@@*/', read(os.path.join(SRC, 'price.js')))):
+                         ('/*@@price.js@@*/', read(os.path.join(SRC, 'price.js'))),
+                         ('/*@@layout.js@@*/', read(os.path.join(SRC, 'layout.js')))):
         if page.count(marker) != 1:
             sys.exit(f'build: marker {marker} not found exactly once in src/page.html')
         page = page.replace(marker, text)

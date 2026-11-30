@@ -16,6 +16,7 @@
     <div class="seg tabs" role="tablist" aria-label="Tab">
       <button role="tab" id="tabPattern" aria-selected="true" aria-pressed="true">Pattern</button>
       <button role="tab" id="tabPrice" aria-selected="false" aria-pressed="false" title="Tag each piece with its glass and see what the panel costs to make and what to sell it for">Price</button>
+      <button role="tab" id="tabLayout" aria-selected="false" aria-pressed="false" title="Where to cut each piece on your sheets of glass">Cut layout</button>
     </div>
     <div class="file-name" id="fileName">sample-pattern</div>
     <div class="actions">
@@ -31,6 +32,7 @@
   </header>
 
   <aside id="priceRail" class="price-rail" hidden aria-label="Prices and rates"></aside>
+  <aside id="layoutRail" class="price-rail" hidden aria-label="Sheets and spacing"></aside>
   <aside id="patternRail">
     <section class="group">
       <div class="label">Pattern size</div>
@@ -176,6 +178,7 @@
       <button id="fixClear" disabled>Clear all fixes</button>
     </div>
     <section class="price-panel" id="pricePanel" hidden aria-label="Cost and price"></section>
+    <section class="layout-view" id="layoutView" hidden aria-label="Cut layout: your pieces on each sheet of glass"></section>
     <div class="drop-note" id="note">Drop a picture or PDF on the mat, paste a picture, or use Open pattern. Overlay shows the new lines in red over the original. 100% zoom is 300 pixels per inch.</div>
   </main>
 </div>
