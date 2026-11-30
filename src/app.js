@@ -104,7 +104,7 @@ function findCrop(){const c=S.src,d=c.getContext('2d').getImageData(0,0,c.width,
   for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++){const i=4*(y*c.width+x);const l=d[i+3]<128?(inv?0:255):Math.min(.299*d[i]+.587*d[i+1]+.114*d[i+2],Math.max(d[i],d[i+1],d[i+2])+40);
     if(inv?l>128:l<128){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}}
   S.crop=x1<0?{x:0,y:0,w:c.width,h:c.height}:{x:x0,y:y0,w:x1-x0+1,h:y1-y0+1};}
-function prepare(){if(!S.src)return;
+function prepare(){if(!S.src)return;if(S.go)holdSaves();
   const cr=S.crop,z=sizeIn();
   // work at 300 px per inch, or less for very large panels; stretching (if any) happens here,
   // before the lines are rebuilt, so every line still comes out at one width
@@ -134,7 +134,8 @@ function params(){return{auto:$('threshAuto').checked,threshold:+$('thresh').val
 // Not when a fix redraws part of the picture first, such as a mirrored area or a line drawn on a photo: then the
 // picture is traced as usual)
 function vecLinesForWorker(){const V=S.svgLines;if(!V||S.mode!=='drawn'||!S.crop||!S.sx||$('lightLead').checked||$('photoIn').checked||$('invert').checked)return null;
-  if(fixesForWorker().length||areasForWorker().length||halvesForWorker().length||linesForWorker().length||guidesForWorker().length)return null;
+  // (point fixes such as a corner are for Level lines only; Change width only leaves them be)
+  if(areasForWorker().length||halvesForWorker().length||linesForWorker().length||guidesForWorker().length)return null;
   const cr=S.crop,kx=S.src.width/V.vb[2],ky=S.src.height/V.vb[3];
   return V.paths.map(P=>{const out=[];for(let i=0;i<P.length;i+=2){const sx=(P[i]-V.vb[0])*kx,sy=(P[i+1]-V.vb[1])*ky;out.push([(sy-cr.y+PAD)*S.sy-0.5,(sx-cr.x+PAD)*S.sx-0.5]);}return out;});}
 // (an SVG made of plain stroked lines and nothing else: each path's points, in the drawing's own units)
@@ -151,6 +152,10 @@ function svgCenterLines(txt){try{const doc=new DOMParser().parseFromString(txt,'
         const x=+toks[i],y=+toks[i+1];i+=2;if(!isFinite(x)||!isFinite(y))return null;
         if(cmd==='M'){if(cur&&cur.length>=4)paths.push(cur);cur=[x,y];cmd='L';}else if(cmd==='L'&&cur)cur.push(x,y);else return null;}
       if(cur&&cur.length>=4)paths.push(cur);}
+    // (the drawing's width and height, when given, must have the viewBox's shape: otherwise the browser fits the
+    // viewBox inside with space round it, and the lines would not sit where the picture has them)
+    const wa=parseFloat(svg.getAttribute('width')),ha=parseFloat(svg.getAttribute('height'));
+    if(wa>0&&ha>0&&Math.abs(wa/ha-vb[2]/vb[3])>0.005*(vb[2]/vb[3]))return null;
     return paths.length?{vb,paths}:null;}catch(e){return null;}}
 let timer=null;
 // A new picture is only shown at first. Level lines redraws it tidied (smooth curves, rebuilt joints, exact lines
@@ -167,8 +172,11 @@ function setMode(mode){const was=S.go&&S.mode;S.go=true;S.mode=mode;showMode();i
   setStatus('Working…',true);schedule(run,0);}
 $('levelBtn').addEventListener('click',()=>setMode('level'));
 $('drawnBtn').addEventListener('click',()=>setMode('drawn'));
-function schedule(fn,ms){clearTimeout(timer);timer=setTimeout(fn,ms);}
-function run(){if(!S.work)return;if(!S.go){waitForGo();return;}if(S.running){S.pending=true;return;}S.running=true;S.runId++;setStatus('Working…',true);
+function schedule(fn,ms){clearTimeout(timer);if(S.go&&S.strokes&&(fn===prepare||fn===run||fn===render))holdSaves();timer=setTimeout(fn,ms);}
+// (the saves wait while the lines are being redrawn: a save in between would put the old lines at the new size)
+const SAVES=['savePng','saveSvg','saveDxf','savePrint'];
+function holdSaves(){S.holdN=(S.holdN||0)+1;SAVES.forEach(id=>$(id).disabled=true);}
+function run(){if(!S.work)return;if(!S.go){waitForGo();return;}if(S.running){S.pending=true;return;}S.running=true;S.runId++;holdSaves();setStatus('Working…',true);
   worker.postMessage({type:'run',id:S.runId,params:params()});}
 
 // ---- geometry: work px -> output px on the page ----
@@ -271,7 +279,7 @@ function drawStrokes(g,geo,color,wIn,bIn){const offs=S.offs,n=offs.length-1;cons
 // corner like any other, not as two line ends side by side)
 function isLoop(P,wIn){return P.length>3&&Math.hypot(P[0][0]-P[P.length-1][0],P[0][1]-P[P.length-1][1])<0.5*wIn*OUT_PPI;}
 
-function render(){if(!S.strokes)return;const geo=pageGeom();
+function render(){if(!S.strokes)return;const geo=pageGeom(),holdAt=S.holdN||0;
   const c=document.createElement('canvas');c.width=geo.pw;c.height=geo.ph;const g=c.getContext('2d');
   if(!$('transparent').checked){g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);}
   drawStrokes(g,geo,'#000',widthIn(),borderIn());drawFillets(g,geo,'#000',widthIn());
@@ -279,7 +287,8 @@ function render(){if(!S.strokes)return;const geo=pageGeom();
   c.toBlob(async b=>{S.resultBlob=await withPPI(b,OUT_PPI);if(S.resultURL)URL.revokeObjectURL(S.resultURL);S.resultURL=URL.createObjectURL(S.resultBlob);
     if(S.overlayURL){URL.revokeObjectURL(S.overlayURL);S.overlayURL=null;}
     if(S.origPageURL&&S.origPageKey!==origPageKey()){URL.revokeObjectURL(S.origPageURL);S.origPageURL=null;}
-    $('savePng').disabled=false;$('saveSvg').disabled=false;$('saveDxf').disabled=false;$('savePrint').disabled=false;showView();if(S.checkOn)runCheck();},'image/png');
+    // (unless a newer change came in while this picture was being made: that one will turn them back on)
+    if((S.holdN||0)===holdAt&&!S.running)SAVES.forEach(id=>$(id).disabled=false);showView();if(S.checkOn)runCheck();},'image/png');
   S.svg=buildSVG(geo);showStats(geo);}
 
 // ---- before and after: the original on the left of a divider, the new lines on the right ----
@@ -1385,7 +1394,7 @@ function projectSettings(){const o={};for(const id of PROJECT_SETTINGS){const e=
 function setProjectSettings(o){for(const id of PROJECT_SETTINGS){const e=$(id);if(!e||!(id in o))continue;if(e.type==='checkbox')e.checked=!!o[id];else e.value=o[id];}}
 $('saveProject').addEventListener('click',()=>{if(!S.src)return;const name=S.name+'-project.json',tgt=saveTarget('json',name);
   const data=JSON.stringify({app:'lead-line-leveler',kind:'project',version:1,saved:new Date().toISOString(),name:S.name,
-    image:(S.srcRaw||S.src).toDataURL('image/png'),photoKept:true,settings:projectSettings(),fixes:S.fixes||[],mode:S.go?S.mode:null});
+    image:(S.srcRaw||S.src).toDataURL('image/png'),photoKept:true,svgLines:S.svgLines||null,settings:projectSettings(),fixes:S.fixes||[],mode:S.go?S.mode:null});
   save(data,'json',tgt,name);});
 function openProject(file){const r=new FileReader();r.onerror=()=>setStatus('Could not read that file.',false);
   r.onload=()=>{let P;try{P=JSON.parse(r.result);}catch(e){P=null;}
@@ -1396,6 +1405,7 @@ function openProject(file){const r=new FileReader();r.onerror=()=>setStatus('Cou
       // (a project saved before the photo itself was kept holds the line drawing made from it)
       if(st.lightLead&&!P.photoKept)st.lightLead=false;
       setProjectSettings(st);
+      img.__svgLines=P.svgLines&&Array.isArray(P.svgLines.paths)&&Array.isArray(P.svgLines.vb)?P.svgLines:null;
       loadImage(img,P.name||file.name.replace(/(-project)?\.json$/i,''),false);
       // (the project's own size, settings and fixes win over anything this browser remembered for the picture)
       setProjectSettings(st);updateLabels();rememberSize();prepare();
@@ -1547,7 +1557,7 @@ async function printPages(){const geo=exactGeo(),f=PRINT.ppi/OUT_PPI,big=drawPag
     o+='0.5 G 0.5 w '+ln([0,0],[L.cw,0])+ln([L.cw,0],[L.cw,L.ch])+ln([L.cw,L.ch],[0,L.ch])+ln([0,L.ch],[0,0]);
     o+='[4 3] 0 d 0 G 0.8 w ';if(c>0)o+=ln([0,-PRINT.m],[0,L.ch+PRINT.m]);if(r>0)o+=ln([-PRINT.m,0],[L.cw+PRINT.m,0]);o+='[] 0 d\n';
     // label in the margin, upright on the sheet
-    const lab=String.fromCharCode(65+r)+(c+1),info=lab+'   row '+(r+1)+' of '+L.nr+', column '+(c+1)+' of '+L.nc+(c>0||r>0?'   cut along the dashed line'+(c>0&&r>0?'s':'')+', overlap the page '+(c>0?'to the left':'')+(c>0&&r>0?' and ':'')+(r>0?'above':''):'');
+    const lab=String.fromCharCode(65+r)+(c+1),info=lab+'   row '+(r+1)+' of '+L.nr+', column '+(c+1)+' of '+L.nc+(c>0||r>0?'   cut along the dashed line'+(c>0&&r>0?'s':'')+', overlap the page '+(c>0?'to the left':'')+(c>0&&r>0?' and ':'')+(r>0?'above':''):'')+(land?'   (pattern printed sideways: turn the page a quarter turn to the right)':'');
     o+='0 g BT /F1 8 Tf '+(PRINT.m*pt+4)+' '+(PRINT.ph*pt-PRINT.m*pt+5)+' Td '+pdfStr(info)+' Tj ET\n';
     o+='BT /F1 22 Tf '+(PRINT.pw*pt-PRINT.m*pt-60)+' '+(PRINT.m*pt+8)+' Td 0.6 g '+pdfStr(lab)+' Tj ET\n';
     pages.push({ops:o,img:{w:tw,h:th,jpg}});}
