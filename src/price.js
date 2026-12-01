@@ -6,15 +6,17 @@
 // browser between visits, and go in the project file with the glass each piece was given.
 const PRICE_DEF={method:'foil',minPer:10,setupMin:60,rate:15,countTime:true,waste:20,overhead:15,profit:15,untagged:18,
   glass:[],foil:[{id:'f1',name:'7/32" copper foil',yd:36,price:12.99}],defFoil:'f1',overlap:10,
-  solderLb:1,solderPrice:33.99,ozFt:0.16,sides:2,ozJoint:0.05,
+  solderLb:1,solderPrice:33.99,ozFt:0.22,sides:2,ozJoint:0.05,
   cameHft:6,cameHprice:6.95,cameUft:6,cameUprice:5.95,cameWaste:10,
   extras:[{id:'x1',name:'Flux',price:1,per:'panel',use:'both'},{id:'x2',name:'Patina',price:1,per:'panel',use:'both'},
     {id:'x3',name:'Cleaner',price:0.5,per:'panel',use:'both'},{id:'x4',name:'Cement and whiting',price:2,per:'panel',use:'came'}],
-  sqftRate:50,pieceRate:4,nums:true,layGap:0.25,layEdge:0.25};
+  sqftRate:50,pieceRate:4,nums:true,beadSet:true,layGap:0.25,layEdge:0.25};
 const PRICE_KEY='lll-price';
 function priceLoadSettings(){let v=null;try{v=JSON.parse(localStorage.getItem(PRICE_KEY)||'null');}catch(e){}
   const o=JSON.parse(JSON.stringify(PRICE_DEF));if(v&&typeof v==='object')for(const k in o)if(k in v&&typeof v[k]===typeof o[k]&&(Array.isArray(o[k])===Array.isArray(v[k])))o[k]=v[k];
-  for(const k of['glass','foil','extras'])o[k]=o[k].map(cleanItem).filter(Boolean);return o;}
+  for(const k of['glass','foil','extras'])o[k]=o[k].map(cleanItem).filter(Boolean);
+  if(v&&!v.beadSet&&v.ozFt===0.16){o.ozFt=0.22;}o.beadSet=true;   // (the old ordinary-bead default becomes a raised bead)
+  return o;}
 // (an item from this browser or a project file: only plain ids, a real colour, numbers that are numbers)
 function cleanItem(it){if(!it||typeof it!=='object'||typeof it.id!=='string'||!/^[\w-]{1,40}$/.test(it.id))return null;const o={id:it.id,name:String(it.name==null?'':it.name).slice(0,80)};
   if('color'in it||'sw'in it){o.color=/^#[0-9a-f]{6}$/i.test(it.color)?it.color:'#8fb3d9';o.sw=Math.max(0,+it.sw||12);o.sh=Math.max(0,+it.sh||12);o.grain=!!it.grain;o.rough=!!it.rough;if(['strips','pairs','tight'].includes(it.lay))o.lay=it.lay;}
@@ -162,11 +164,11 @@ function priceRail(){const P=S.pr,R=$('priceRail');
   h+=`<section class="group"><div class="label">Markup</div>${nf('waste','Glass cutting waste','%',1)}${nf('overhead','Overhead, on materials','%',1,'Blades, grinder bits, cutting oil, power, tool wear.')}${nf('profit','Profit, on everything','%',1)}</section>`;
   h+=`<section class="group"><div class="label">Glass</div>`+(P.glass.length?'':'<p class="hint">No glass yet. Add each glass you use with its sheet size and what you paid for the sheet.</p>')+
     P.glass.map(g=>li('glass',g,`<input type="color" data-f="color" value="${escH(g.color||'#8fb3d9')}" aria-label="Colour of ${escH(g.name)}" title="Colour on the pattern">${tf('name',g.name,'Name')}<span class="pr-sub">${nn('sw',g.sw,'Sheet width, inches','3.6em')}<i>×</i>${nn('sh',g.sh,'Sheet height, inches','3.6em','in')}${nn('price',g.price,'Price of the sheet','5.4em','$')}<span class="pr-per">${money((+g.price||0)/Math.max(1e-6,(+g.sw||12)*(+g.sh||12))*144)}/sq ft</span></span>`)).join('')+
-    `<button class="pr-add" data-add="glass">Add glass</button>${nf('untagged','Pieces with no glass yet','$/sq ft',0.5)}</section>`;
+    `<button class="pr-add" data-add="glass">Add glass</button>${nf('untagged','Price for pieces not given a glass yet','$/sq ft',0.5,'Until you click a piece with one of your glasses, it is counted at this price, so the total is never missing pieces.')}</section>`;
   if(P.method==='foil')h+=`<section class="group"><div class="label">Foil</div>`+P.foil.map(f=>li('foil',f,`<label class="pr-def" title="Used for every piece not set to another foil"><input type="radio" name="defFoil" data-deffoil="${f.id}"${P.defFoil===f.id?' checked':''}> usual</label>${tf('name',f.name,'Name')}<span class="pr-sub">${nn('yd',f.yd,'Roll length, yards','3.6em','yd')}${nn('price',f.price,'Price of the roll','5.4em','$')}<span class="pr-per">${((+f.price||0)/Math.max(1e-6,(+f.yd||36)*36)*100).toFixed(2)}¢/in</span></span>`)).join('')+
     `<button class="pr-add" data-add="foil">Add foil</button>${nf('overlap','Extra for overlap at each wrap','%',1)}</section>`;
   h+=`<section class="group"><div class="label">Solder</div>${nf('solderPrice','Price of a spool','$',0.01)}${nf('solderLb','Spool weight','lb',0.25)}`+
-    (P.method==='foil'?nf('ozFt','Solder per foot of seam, each side','oz',0.01,'About 0.16 oz for an ordinary bead; more for a raised bead.'):nf('ozJoint','Solder per joint, each side','oz',0.01))+nf('sides','Sides soldered','',1)+`</section>`;
+    (P.method==='foil'?`<label class="pr-num"><span>Bead</span><select data-bead aria-label="Bead">${[['0.11','Light (flat)'],['0.16','Standard'],['0.22','Raised']].map(([v,t])=>`<option value="${v}"${Math.abs((+P.ozFt||0)-v)<1e-9?' selected':''}>${t}</option>`).join('')}${[0.11,0.16,0.22].some(v=>Math.abs((+P.ozFt||0)-v)<1e-9)?'':'<option selected>Your own</option>'}</select></label>`+nf('ozFt','Solder per foot of seam, each side','oz',0.01,'About 0.11 oz for a light bead, 0.16 standard, 0.22 raised.'):nf('ozJoint','Solder per joint, each side','oz',0.01))+nf('sides','Sides soldered','',1)+`</section>`;
   if(P.method==='came')h+=`<section class="group"><div class="label">Came</div>${nf('cameHprice','H came (inside lines), per strip','$',0.01)}${nf('cameHft','H strip length','ft',1)}${nf('cameUprice','U came or zinc (border), per strip','$',0.01)}${nf('cameUft','U strip length','ft',1)}${nf('cameWaste','Extra for cut ends','%',1)}</section>`;
   h+=`<section class="group"><div class="label">Other materials</div>`+P.extras.map(x=>li('extras',x,`${tf('name',x.name,'Name')}<span class="pr-sub">${nn('price',x.price,'Price','4.6em','$')}<select data-f="per" aria-label="Charged"><option value="panel"${x.per==='panel'?' selected':''}>per panel</option><option value="piece"${x.per==='piece'?' selected':''}>per piece</option><option value="inch"${x.per==='inch'?' selected':''}>per inch of border</option></select><select data-f="use" aria-label="Used with"><option value="both"${x.use==='both'?' selected':''}>foil and came</option><option value="foil"${x.use==='foil'?' selected':''}>foil only</option><option value="came"${x.use==='came'?' selected':''}>came only</option></select></span>`)).join('')+
     `<button class="pr-add" data-add="extras">Add a material</button></section>`;
@@ -178,7 +180,8 @@ function priceRail(){const P=S.pr,R=$('priceRail');
     if(t.dataset.k){if(t.type==='checkbox')P[t.dataset.k]=t.checked;else P[t.dataset.k]=Math.max(0,+t.value||0);changed(false);return;}
     const it=t.closest('.pr-item');if(it&&t.dataset.f){const o=P[it.dataset.list].find(x=>x.id===it.dataset.id);if(!o)return;o[t.dataset.f]=t.type==='number'?Math.max(0,+t.value||0):t.value;
       const per=it.querySelector('.pr-per');if(per)per.textContent=it.dataset.list==='glass'?money((+o.price||0)/Math.max(1e-6,(+o.sw||12)*(+o.sh||12))*144)+'/sq ft':((+o.price||0)/Math.max(1e-6,(+o.yd||36)*36)*100).toFixed(2)+'¢/in';changed(false);}});
-  R.addEventListener('change',e=>{const t=e.target;if(t.dataset.deffoil){S.pr.defFoil=t.dataset.deffoil;changed(false);}});
+  R.addEventListener('change',e=>{const t=e.target;if(t.dataset.deffoil){S.pr.defFoil=t.dataset.deffoil;changed(false);}
+    if('bead'in t.dataset&&+t.value){S.pr.ozFt=+t.value;changed(true);}});
   R.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const P=S.pr;
     if(b.dataset.method){P.method=b.dataset.method;changed(true);return;}
     if(b.dataset.add){const L=b.dataset.add,id=newId(L[0]);

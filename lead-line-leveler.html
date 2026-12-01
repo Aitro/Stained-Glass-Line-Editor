@@ -5698,15 +5698,17 @@ function markFixes(PUR,BLU,w,h,toW,cell){const pts=S.strokes,offs=S.offs,lwW=Mat
 // browser between visits, and go in the project file with the glass each piece was given.
 const PRICE_DEF={method:'foil',minPer:10,setupMin:60,rate:15,countTime:true,waste:20,overhead:15,profit:15,untagged:18,
   glass:[],foil:[{id:'f1',name:'7/32" copper foil',yd:36,price:12.99}],defFoil:'f1',overlap:10,
-  solderLb:1,solderPrice:33.99,ozFt:0.16,sides:2,ozJoint:0.05,
+  solderLb:1,solderPrice:33.99,ozFt:0.22,sides:2,ozJoint:0.05,
   cameHft:6,cameHprice:6.95,cameUft:6,cameUprice:5.95,cameWaste:10,
   extras:[{id:'x1',name:'Flux',price:1,per:'panel',use:'both'},{id:'x2',name:'Patina',price:1,per:'panel',use:'both'},
     {id:'x3',name:'Cleaner',price:0.5,per:'panel',use:'both'},{id:'x4',name:'Cement and whiting',price:2,per:'panel',use:'came'}],
-  sqftRate:50,pieceRate:4,nums:true,layGap:0.25,layEdge:0.25};
+  sqftRate:50,pieceRate:4,nums:true,beadSet:true,layGap:0.25,layEdge:0.25};
 const PRICE_KEY='lll-price';
 function priceLoadSettings(){let v=null;try{v=JSON.parse(localStorage.getItem(PRICE_KEY)||'null');}catch(e){}
   const o=JSON.parse(JSON.stringify(PRICE_DEF));if(v&&typeof v==='object')for(const k in o)if(k in v&&typeof v[k]===typeof o[k]&&(Array.isArray(o[k])===Array.isArray(v[k])))o[k]=v[k];
-  for(const k of['glass','foil','extras'])o[k]=o[k].map(cleanItem).filter(Boolean);return o;}
+  for(const k of['glass','foil','extras'])o[k]=o[k].map(cleanItem).filter(Boolean);
+  if(v&&!v.beadSet&&v.ozFt===0.16){o.ozFt=0.22;}o.beadSet=true;   // (the old ordinary-bead default becomes a raised bead)
+  return o;}
 // (an item from this browser or a project file: only plain ids, a real colour, numbers that are numbers)
 function cleanItem(it){if(!it||typeof it!=='object'||typeof it.id!=='string'||!/^[\w-]{1,40}$/.test(it.id))return null;const o={id:it.id,name:String(it.name==null?'':it.name).slice(0,80)};
   if('color'in it||'sw'in it){o.color=/^#[0-9a-f]{6}$/i.test(it.color)?it.color:'#8fb3d9';o.sw=Math.max(0,+it.sw||12);o.sh=Math.max(0,+it.sh||12);o.grain=!!it.grain;o.rough=!!it.rough;if(['strips','pairs','tight'].includes(it.lay))o.lay=it.lay;}
@@ -5854,11 +5856,11 @@ function priceRail(){const P=S.pr,R=$('priceRail');
   h+=`<section class="group"><div class="label">Markup</div>${nf('waste','Glass cutting waste','%',1)}${nf('overhead','Overhead, on materials','%',1,'Blades, grinder bits, cutting oil, power, tool wear.')}${nf('profit','Profit, on everything','%',1)}</section>`;
   h+=`<section class="group"><div class="label">Glass</div>`+(P.glass.length?'':'<p class="hint">No glass yet. Add each glass you use with its sheet size and what you paid for the sheet.</p>')+
     P.glass.map(g=>li('glass',g,`<input type="color" data-f="color" value="${escH(g.color||'#8fb3d9')}" aria-label="Colour of ${escH(g.name)}" title="Colour on the pattern">${tf('name',g.name,'Name')}<span class="pr-sub">${nn('sw',g.sw,'Sheet width, inches','3.6em')}<i>×</i>${nn('sh',g.sh,'Sheet height, inches','3.6em','in')}${nn('price',g.price,'Price of the sheet','5.4em','$')}<span class="pr-per">${money((+g.price||0)/Math.max(1e-6,(+g.sw||12)*(+g.sh||12))*144)}/sq ft</span></span>`)).join('')+
-    `<button class="pr-add" data-add="glass">Add glass</button>${nf('untagged','Pieces with no glass yet','$/sq ft',0.5)}</section>`;
+    `<button class="pr-add" data-add="glass">Add glass</button>${nf('untagged','Price for pieces not given a glass yet','$/sq ft',0.5,'Until you click a piece with one of your glasses, it is counted at this price, so the total is never missing pieces.')}</section>`;
   if(P.method==='foil')h+=`<section class="group"><div class="label">Foil</div>`+P.foil.map(f=>li('foil',f,`<label class="pr-def" title="Used for every piece not set to another foil"><input type="radio" name="defFoil" data-deffoil="${f.id}"${P.defFoil===f.id?' checked':''}> usual</label>${tf('name',f.name,'Name')}<span class="pr-sub">${nn('yd',f.yd,'Roll length, yards','3.6em','yd')}${nn('price',f.price,'Price of the roll','5.4em','$')}<span class="pr-per">${((+f.price||0)/Math.max(1e-6,(+f.yd||36)*36)*100).toFixed(2)}¢/in</span></span>`)).join('')+
     `<button class="pr-add" data-add="foil">Add foil</button>${nf('overlap','Extra for overlap at each wrap','%',1)}</section>`;
   h+=`<section class="group"><div class="label">Solder</div>${nf('solderPrice','Price of a spool','$',0.01)}${nf('solderLb','Spool weight','lb',0.25)}`+
-    (P.method==='foil'?nf('ozFt','Solder per foot of seam, each side','oz',0.01,'About 0.16 oz for an ordinary bead; more for a raised bead.'):nf('ozJoint','Solder per joint, each side','oz',0.01))+nf('sides','Sides soldered','',1)+`</section>`;
+    (P.method==='foil'?`<label class="pr-num"><span>Bead</span><select data-bead aria-label="Bead">${[['0.11','Light (flat)'],['0.16','Standard'],['0.22','Raised']].map(([v,t])=>`<option value="${v}"${Math.abs((+P.ozFt||0)-v)<1e-9?' selected':''}>${t}</option>`).join('')}${[0.11,0.16,0.22].some(v=>Math.abs((+P.ozFt||0)-v)<1e-9)?'':'<option selected>Your own</option>'}</select></label>`+nf('ozFt','Solder per foot of seam, each side','oz',0.01,'About 0.11 oz for a light bead, 0.16 standard, 0.22 raised.'):nf('ozJoint','Solder per joint, each side','oz',0.01))+nf('sides','Sides soldered','',1)+`</section>`;
   if(P.method==='came')h+=`<section class="group"><div class="label">Came</div>${nf('cameHprice','H came (inside lines), per strip','$',0.01)}${nf('cameHft','H strip length','ft',1)}${nf('cameUprice','U came or zinc (border), per strip','$',0.01)}${nf('cameUft','U strip length','ft',1)}${nf('cameWaste','Extra for cut ends','%',1)}</section>`;
   h+=`<section class="group"><div class="label">Other materials</div>`+P.extras.map(x=>li('extras',x,`${tf('name',x.name,'Name')}<span class="pr-sub">${nn('price',x.price,'Price','4.6em','$')}<select data-f="per" aria-label="Charged"><option value="panel"${x.per==='panel'?' selected':''}>per panel</option><option value="piece"${x.per==='piece'?' selected':''}>per piece</option><option value="inch"${x.per==='inch'?' selected':''}>per inch of border</option></select><select data-f="use" aria-label="Used with"><option value="both"${x.use==='both'?' selected':''}>foil and came</option><option value="foil"${x.use==='foil'?' selected':''}>foil only</option><option value="came"${x.use==='came'?' selected':''}>came only</option></select></span>`)).join('')+
     `<button class="pr-add" data-add="extras">Add a material</button></section>`;
@@ -5870,7 +5872,8 @@ function priceRail(){const P=S.pr,R=$('priceRail');
     if(t.dataset.k){if(t.type==='checkbox')P[t.dataset.k]=t.checked;else P[t.dataset.k]=Math.max(0,+t.value||0);changed(false);return;}
     const it=t.closest('.pr-item');if(it&&t.dataset.f){const o=P[it.dataset.list].find(x=>x.id===it.dataset.id);if(!o)return;o[t.dataset.f]=t.type==='number'?Math.max(0,+t.value||0):t.value;
       const per=it.querySelector('.pr-per');if(per)per.textContent=it.dataset.list==='glass'?money((+o.price||0)/Math.max(1e-6,(+o.sw||12)*(+o.sh||12))*144)+'/sq ft':((+o.price||0)/Math.max(1e-6,(+o.yd||36)*36)*100).toFixed(2)+'¢/in';changed(false);}});
-  R.addEventListener('change',e=>{const t=e.target;if(t.dataset.deffoil){S.pr.defFoil=t.dataset.deffoil;changed(false);}});
+  R.addEventListener('change',e=>{const t=e.target;if(t.dataset.deffoil){S.pr.defFoil=t.dataset.deffoil;changed(false);}
+    if('bead'in t.dataset&&+t.value){S.pr.ozFt=+t.value;changed(true);}});
   R.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const P=S.pr;
     if(b.dataset.method){P.method=b.dataset.method;changed(true);return;}
     if(b.dataset.add){const L=b.dataset.add,id=newId(L[0]);
@@ -6099,7 +6102,7 @@ function pairUp(bases,grain,gap){const n=bases.length,info=bases.map(b=>{const a
   for(let i=0;i<n;i++)if(!used[i])out.push({parts:[bases[i]],splits:[]});return out;}
 function layoutPlan(){const M=S.prM,P=S.pr;if(!M)return null;const gap=Math.max(0,+P.layGap||0),roughEdge=Math.max(0,+P.layEdge||0);
   const out={glasses:[],untagged:0,tooBig:[]};
-  for(const g of P.glass){const ps=M.pieces.filter(p=>p.g===g.id);if(!ps.length)continue;const W=+g.sw||12,H=+g.sh||12,mode=g.lay||'pairs',edge=g.rough?roughEdge:0;   // (clean, straight sheet edges: pieces may sit right on them)
+  for(const g of P.glass){const ps=M.pieces.filter(p=>p.g===g.id);if(!ps.length)continue;const W=+g.sw||12,H=+g.sh||12,mode=g.lay||'tight',edge=g.rough?roughEdge:0;   // (clean, straight sheet edges: pieces may sit right on them)
     const bases=ps.map(pieceBase);let sheets,tooBig;
     if(mode==='tight'){const r=nestSheets(bases,W,H,gap,edge,g.grain);sheets=r.sheets.map((sh,i)=>({g,W,H,n:i+1,mode,pieces:sh.pieces,cuts:[],left:sh.left}));tooBig=r.tooBig;}
     else{
@@ -6114,12 +6117,12 @@ function layoutPlan(){const M=S.prM,P=S.pr;if(!M)return null;const gap=Math.max(
       const orders=[(a,b)=>b.opts[0].h-a.opts[0].h||b.area-a.area,(a,b)=>b.area-a.area,(a,b)=>Math.max(b.opts[0].w,b.opts[0].h)-Math.max(a.opts[0].w,a.opts[0].h)||b.area-a.area];
       let best=null;
       for(const turn of g.grain?[false]:[false,true])for(const ord of orders)for(const low of[true,false]){
-        const FW=turn?H:W,FH=turn?W:H,r=packSheets(items.slice().sort(ord),FW,FH,gap,edge,low);
+        const FW=turn?H:W,FH=turn?W:H,r=packSheets(items.slice().sort(ord),FW,FH,gap,edge,low,g.grain,true);
         const score=r.tooBig.length*1e9+r.sheets.length*1e6+(r.sheets.length?(r.sheets[r.sheets.length-1].used+2*edge)*FW:0)+(turn?0.5:0);
         if(!best||score<best.score)best={score,r,turn,FW,FH};}
-      sheets=best.r.sheets.map((sh,i)=>{const sht={g,W,H,n:i+1,mode,pieces:sh.pieces,cuts:layoutCuts(sh,best.FW,best.FH,gap,edge),usedFrame:sh.used+2*edge};
+      sheets=best.r.sheets.map((sh,i)=>{const sht={g,W,H,n:i+1,mode,fills:sh.fills,pieces:sh.pieces,cuts:layoutCuts(sh,best.FW,best.FH,gap,edge),usedFrame:sh.used+2*edge};
         if(best.turn){// (laid out on the sheet turned a quarter: turned back, the same way round, so no piece is flipped)
-          const R=([x,y])=>[W-y,x];sht.pieces=sht.pieces.map(q=>({p:q.p,loops:q.loops.map(Lp=>Lp.map(R)),lab:R(q.lab)}));
+          const R=([x,y])=>[W-y,x];sht.pieces=sht.pieces.map(q=>({p:q.p,loops:q.loops.map(Lp=>Lp.map(R)),lab:R(q.lab),fill:q.fill}));
           sht.cuts=sht.cuts.map(c=>{const a=R([c.x0,c.y0]),b=R([c.x1,c.y1]);return{k:c.k,x0:a[0],y0:a[1],x1:b[0],y1:b[1]};});
           sht.left=W-sht.usedFrame>0.5?{w:W-sht.usedFrame,h:H,side:'left'}:null;}
         else sht.left=H-sht.usedFrame>0.5?{w:W,h:H-sht.usedFrame,side:'bottom'}:null;
@@ -6134,12 +6137,49 @@ function clipSeg(a,b,x0,y0,x1,y1){let t0=0,t1=1;const dx=b[0]-a[0],dy=b[1]-a[1];
   for(const[p,q]of[[-dx,a[0]-x0],[dx,x1-a[0]],[-dy,a[1]-y0],[dy,y1-a[1]]]){if(Math.abs(p)<1e-12){if(q<0)return null;continue;}const r=q/p;if(p<0){if(r>t1)return null;if(r>t0)t0=r;}else{if(r<t0)return null;if(r<t1)t1=r;}}
   return[[a[0]+t0*dx,a[1]+t0*dy],[a[0]+t1*dx,a[1]+t1*dy]];}
 // (one way of laying the blocks on sheets FW wide and FH high: in strips across, in the order given)
-function packSheets(items,FW,FH,gap,edge,low){const uw=FW-2*edge,uh=FH-2*edge,sheets=[],tooBig=[];
-  const newSheet=()=>{const s={shelves:[],used:0,pieces:[],splits:[]};sheets.push(s);return s;};const fits=o=>o.w<=uw+1e-9&&o.h<=uh+1e-9;
-  const place=(s,o,x,y,col)=>{const X=edge+x,Y=edge+y;for(const q of o.parts)s.pieces.push({p:q.p,lab:[q.lab[0]+X,q.lab[1]+Y],loops:q.loops.map(L=>L.map(([u,v])=>[u+X,v+Y]))});
-    for(const[a,b]of o.splits){const c=clipSeg([a[0]+X,a[1]+Y],[b[0]+X,b[1]+Y],X-gap/2,Y-gap/2,X+o.w+gap/2,Y+o.h+gap/2);if(c)s.splits.push(c);}
-    col.items.push({y:Y,h:o.h});};
-  for(const it of items){const ok=it.opts.filter(fits);if(!ok.length){for(const q of it.parts){const bb=bbox(q.loops[q.outer]);tooBig.push({p:q.p,w:Math.min(bb.w,bb.h),h:Math.max(bb.w,bb.h)});}continue;}
+// (filling: the room inside a block that its own pieces leave, the corner beside a curve or the notch in a piece,
+// takes smaller pieces fitted by shape. Kept on a grid of tenths of an inch: only the inside of blocks is open,
+// each piece is marked taken out to the spacing, and so is a pair's score line, so a filled piece never crosses a
+// break line and never comes closer than the spacing to anything)
+const LRES=10;let lyCv=null,lyCx=null;
+function lyMask(loops,outer,grow){if(!lyCv){lyCv=document.createElement('canvas');lyCx=lyCv.getContext('2d',{willReadFrequently:true});}
+  const bb=bbox(loops[outer]),pad=grow+2,w=Math.ceil(bb.w*LRES)+2*pad,h=Math.ceil(bb.h*LRES)+2*pad;lyCv.width=w;lyCv.height=h;const cx=lyCx;cx.clearRect(0,0,w,h);
+  cx.fillStyle=cx.strokeStyle='#000';cx.lineJoin='round';cx.lineWidth=1.5+2*grow;const path=new Path2D();
+  for(const L of loops){L.forEach(([x,y],i)=>{const X=(x-bb.x0)*LRES+pad,Y=(y-bb.y0)*LRES+pad;i?path.lineTo(X,Y):path.moveTo(X,Y);});path.closePath();}
+  cx.fill(path,'evenodd');cx.stroke(path);const d=cx.getImageData(0,0,w,h).data,rows=[];
+  for(let y=0;y<h;y++){const runs=[];let a=-1;for(let x=0;x<=w;x++){const on=x<w&&d[4*(y*w+x)+3]>20;if(on&&a<0)a=x;if(!on&&a>=0){runs.push([a,x-1]);a=-1;}}rows.push(runs);}
+  return{w,h,pad,rows,bb};}
+function lyGrid(FW,FH){const GW=Math.ceil(FW*LRES),GH=Math.ceil(FH*LRES),g={GW,GH,occ:new Uint8Array(GW*GH).fill(1),pre:new Int32Array(GH*(GW+1))};for(let y=0;y<GH;y++)lyPre(g,y);return g;}
+function lyPre(g,y){const o=y*(g.GW+1),r=y*g.GW;g.pre[o]=0;for(let x=0;x<g.GW;x++)g.pre[o+x+1]=g.pre[o+x]+g.occ[r+x];}
+function lyOpen(g,x0,y0,x1,y1){const X0=Math.max(0,Math.ceil(x0*LRES)),Y0=Math.max(0,Math.ceil(y0*LRES)),X1=Math.min(g.GW,Math.floor(x1*LRES)),Y1=Math.min(g.GH,Math.floor(y1*LRES));
+  for(let y=Y0;y<Y1;y++){for(let x=X0;x<X1;x++)g.occ[y*g.GW+x]=0;lyPre(g,y);}}
+function lyStamp(g,m,X,Y){for(let r=0;r<m.rows.length;r++){const yy=Y+r;if(yy<0||yy>=g.GH||!m.rows[r].length)continue;for(const[a,b]of m.rows[r])for(let x=Math.max(0,X+a);x<=Math.min(g.GW-1,X+b);x++)g.occ[yy*g.GW+x]=1;lyPre(g,yy);}}
+function lyStampSeg(g,a,b,rad){const n=Math.max(2,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])*LRES*2)),R=Math.ceil(rad*LRES)+1,touched=new Set();
+  for(let i=0;i<=n;i++){const cx=(a[0]+(b[0]-a[0])*i/n)*LRES,cy=(a[1]+(b[1]-a[1])*i/n)*LRES;for(let dy=-R;dy<=R;dy++)for(let dx=-R;dx<=R;dx++){if(dx*dx+dy*dy>R*R)continue;const x=Math.floor(cx+dx),y=Math.floor(cy+dy);if(x<0||y<0||x>=g.GW||y>=g.GH)continue;g.occ[y*g.GW+x]=1;touched.add(y);}}
+  for(const y of touched)lyPre(g,y);}
+function lyFits(g,m,X,Y){for(let r=0;r<m.rows.length;r++){const runs=m.rows[r];if(!runs.length)continue;const yy=Y+r;if(yy<0||yy>=g.GH)return false;const o=yy*(g.GW+1);
+    for(const[a,b]of runs){const xa=X+a,xb=X+b;if(xa<0||xb>=g.GW)return false;if(g.pre[o+xb+1]-g.pre[o+xa])return false;}}return true;}
+function packSheets(items,FW,FH,gap,edge,low,grain,fill){const uw=FW-2*edge,uh=FH-2*edge,sheets=[],tooBig=[],gc=Math.ceil(gap*LRES)+1;
+  const newSheet=()=>{const s={shelves:[],used:0,pieces:[],splits:[],fills:0,grid:fill?lyGrid(FW,FH):null};sheets.push(s);return s;};
+  // (a block just placed: its box opened on the grid, its pieces and score line marked taken)
+  const openBlock=(s,X,Y,o,placed)=>{if(!s.grid)return;lyOpen(s.grid,X,Y,X+o.w,Y+o.h);
+    for(const q of placed){const m=lyMask(q.loops,q.outer,gc);lyStamp(s.grid,m,Math.round(m.bb.x0*LRES)-m.pad,Math.round(m.bb.y0*LRES)-m.pad);}
+    for(const sp of s.splits.slice(s.splits.length-o.splits.length))lyStampSeg(s.grid,sp[0],sp[1],gap/2);};
+  // (a single piece fitted by shape into the open room of a block, on the first sheet with room for it)
+  const tryFill=it=>{if(!fill||it.parts.length>1||!sheets.length)return false;const q=it.parts[0];
+    if(!it.fm){const turns=grain?[0,Math.PI]:(()=>{const f=flatTurn(q.loops[q.outer]),t=[];for(let k=0;k<8;k++)t.push(f+k*Math.PI/4);return t;})();
+      it.fm=turns.map(a=>{const loops=q.loops.map(L=>rotPts(L,a));return{a,loops,m:lyMask(loops,q.outer,0),big:lyMask(loops,q.outer,gc)};});}
+    for(const s of sheets){let best=null;
+      for(const o of it.fm){const m=o.m;for(let Y=0;Y<=s.grid.GH-m.h&&!(best&&Y>best.Y);Y++)for(let X=0;X<=s.grid.GW-m.w;X++)if(lyFits(s.grid,m,X,Y)){if(!best||Y<best.Y||(Y===best.Y&&X<best.X))best={o,X,Y};Y=1e9;break;}}
+      if(!best)continue;const{o,X,Y}=best,ox=(X+o.m.pad)/LRES-o.m.bb.x0,oy=(Y+o.m.pad)/LRES-o.m.bb.y0,mv=([x,y])=>[x+ox,y+oy];
+      s.pieces.push({p:q.p,loops:o.loops.map(L=>L.map(mv)),lab:mv(rotPts([q.lab],o.a)[0]),fill:true});s.fills++;
+      lyStamp(s.grid,o.big,X-(o.big.pad-o.m.pad),Y-(o.big.pad-o.m.pad));return true;}
+    return false;};const fits=o=>o.w<=uw+1e-9&&o.h<=uh+1e-9;
+  const place=(s,o,x,y,col)=>{const X=edge+x,Y=edge+y,placed=o.parts.map(q=>({p:q.p,outer:0,lab:[q.lab[0]+X,q.lab[1]+Y],loops:q.loops.map(L=>L.map(([u,v])=>[u+X,v+Y]))}));
+    for(const q of placed){q.outer=q.loops.reduce((bi,L,i,A)=>L.length>A[bi].length?i:bi,0);s.pieces.push({p:q.p,lab:q.lab,loops:q.loops});}
+    let ns=0;for(const[a,b]of o.splits){const c=clipSeg([a[0]+X,a[1]+Y],[b[0]+X,b[1]+Y],X-gap/2,Y-gap/2,X+o.w+gap/2,Y+o.h+gap/2);if(c){s.splits.push(c);ns++;}}
+    col.items.push({y:Y,h:o.h});openBlock(s,X,Y,{w:o.w,h:o.h,splits:{length:ns}},placed);};
+  for(const it of items){if(tryFill(it))continue;const ok=it.opts.filter(fits);if(!ok.length){for(const q of it.parts){const bb=bbox(q.loops[q.outer]);tooBig.push({p:q.p,w:Math.min(bb.w,bb.h),h:Math.max(bb.w,bb.h)});}continue;}
     // (1) on top of a block already in a column, if it is wide enough and has the height left;
     // (2) beside the last column of a strip it is no taller than; (3) a new strip below; (4) a new sheet.
     let best=null;
@@ -6169,20 +6209,20 @@ function layoutCuts(s,W,H,gap,edge){const c=[];
   for(const[a,b]of s.splits)c.push({k:4,x0:a[0],y0:a[1],x1:b[0],y1:b[1]});
   return c;}
 // (tighter: each piece fitted by its own shape, not its box, as high and then as far left on the sheet as it will go,
-// big pieces first. Worked on a grid of tenths of an inch: a piece is drawn a little large, and each piece already
+// big pieces first. Worked on a grid of sixteenths of an inch: a piece is drawn a little large, and each piece already
 // placed is drawn larger again by the spacing, so the real gaps are never less than the spacing.)
 function nestSheets(bases,W,H,gap,edge,grain){let best=null;
   for(const ord of[(a,b)=>b.p.white-a.p.white,(a,b)=>{const A=bbox(a.loops[a.outer]),B=bbox(b.loops[b.outer]);return Math.max(B.w,B.h)-Math.max(A.w,A.h);},(a,b)=>{const A=bbox(a.loops[a.outer]),B=bbox(b.loops[b.outer]);return Math.min(B.w,B.h)-Math.min(A.w,A.h);}]){
     const r=nestOnce(bases.slice().sort(ord),W,H,gap,edge,grain),sc=r.tooBig.length*1e9+r.sheets.length*1e6+(r.sheets.length?r.sheets[r.sheets.length-1].maxY:0);if(!best||sc<best.sc)best={sc,r};}
   return best.r;}
-function nestOnce(order,W,H,gap,edge,grain){const res=10,GW=Math.floor(W*res),GH=Math.floor(H*res),gc=Math.ceil(gap*res),ec=Math.ceil(edge*res),sheets=[],tooBig=[];
+function nestOnce(order,W,H,gap,edge,grain){const res=16,GW=Math.floor(W*res),GH=Math.floor(H*res),gc=Math.ceil(gap*res),ec=Math.ceil(edge*res),sheets=[],tooBig=[];
   const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
   const mask=(loops,bb,grow)=>{const pad=grow+2,w=Math.ceil(bb.w*res)+2*pad,h=Math.ceil(bb.h*res)+2*pad;cv.width=w;cv.height=h;cx.clearRect(0,0,w,h);cx.fillStyle=cx.strokeStyle='#000';
-    cx.lineJoin='round';cx.lineWidth=1.5+2*grow;const path=new Path2D();for(const L of loops){L.forEach(([x,y],i)=>{const X=(x-bb.x0)*res+pad,Y=(y-bb.y0)*res+pad;i?path.lineTo(X,Y):path.moveTo(X,Y);});path.closePath();}
+    cx.lineJoin='round';cx.lineWidth=1+2*grow;const path=new Path2D();for(const L of loops){L.forEach(([x,y],i)=>{const X=(x-bb.x0)*res+pad,Y=(y-bb.y0)*res+pad;i?path.lineTo(X,Y):path.moveTo(X,Y);});path.closePath();}
     cx.fill(path,'evenodd');cx.stroke(path);const d=cx.getImageData(0,0,w,h).data,rows=[];let y0=-1,y1=-1;
     for(let y=0;y<h;y++){const runs=[];let a=-1;for(let x=0;x<=w;x++){const on=x<w&&d[4*(y*w+x)+3]>20;if(on&&a<0)a=x;if(!on&&a>=0){runs.push([a,x-1]);a=-1;}}rows.push(runs);if(runs.length){if(y0<0)y0=y;y1=y;}}
     return{w,h,pad,rows};};
-  const turns=b=>{if(grain)return[0,Math.PI];const f=flatTurn(b.loops[b.outer]);const t=[];for(let k=0;k<8;k++)t.push(f+k*Math.PI/4);return t;};
+  const turns=b=>{if(grain)return[0,Math.PI];const f=flatTurn(b.loops[b.outer]);const t=[];for(let k=0;k<16;k++)t.push(f+k*Math.PI/8);return t;};
   const newSheet=()=>{const occ=new Uint8Array(GW*GH);for(let y=0;y<GH;y++)for(let x=0;x<GW;x++)if(x<ec||y<ec||x>=GW-ec||y>=GH-ec)occ[y*GW+x]=1;
     const pre=new Int32Array(GH*(GW+1));const s={occ,pre,pieces:[],maxY:0};for(let y=0;y<GH;y++)rowPre(s,y);sheets.push(s);return s;};
   const rowPre=(s,y)=>{const o=y*(GW+1);s.pre[o]=0;for(let x=0;x<GW;x++)s.pre[o+x+1]=s.pre[o+x]+s.occ[y*GW+x];};
@@ -6214,7 +6254,7 @@ function layoutRail(){const P=S.pr,R=$('layoutRail');
     P.glass.map(g=>`<div class="pr-item" data-id="${g.id}"><span class="sw" style="background:${escH(g.color)}"></span><b class="ly-name">${escH(g.name||'(no name)')}</b><span class="pr-sub">
       <span class="pr-in"><input type="number" min="1" step="any" data-lf="sw" value="${escH(g.sw)}" aria-label="Sheet width of ${escH(g.name)}, inches" style="width:3.6em"></span><i>×</i>
       <span class="pr-in"><input type="number" min="1" step="any" data-lf="sh" value="${escH(g.sh)}" aria-label="Sheet height of ${escH(g.name)}, inches" style="width:3.6em"><i>in sheet</i></span></span>
-      <label class="ly-mode"><span>Lay out</span><select data-lf="lay" aria-label="How to lay out ${escH(g.name)}">${[['strips','in strips, straight breaks'],['pairs','in strips, pieces paired'],['tight','tighter, score round each piece']].map(([v,t])=>`<option value="${v}"${(g.lay||'pairs')===v?' selected':''}>${t}</option>`).join('')}</select></label>
+      <label class="ly-mode"><span>Lay out</span><select data-lf="lay" aria-label="How to lay out ${escH(g.name)}">${[['tight','tightest: fitted by shape, score round each piece'],['pairs','in strips, pieces paired, small ones in the gaps'],['strips','in strips, small ones in the gaps']].map(([v,t])=>`<option value="${v}"${(g.lay||'tight')===v?' selected':''}>${t}</option>`).join('')}</select></label>
       <label class="check"><input type="checkbox" data-lf="rough"${g.rough?' checked':''}><span>Rough or uneven sheet edges (keep pieces off them)</span></label>
       <label class="check"><input type="checkbox" data-lf="grain"${g.grain?' checked':''}><span>Has a grain (keep pieces the way they face in the pattern)</span></label></div>`).join('')+`</section>`;
   R.innerHTML=h;}
@@ -6245,10 +6285,10 @@ function layoutRender(){const V=$('layoutView');if(!S.layoutOn||!S.prM)return;co
   for(const t of L.tooBig)h+=`<p class="pp-warn">Piece ${t.p.n} (${num(t.w,2)} × ${num(t.h,2)} in) does not fit on a ${fit2(+t.g.sw||12)} × ${fit2(+t.g.sh||12)} in sheet of ${escH(t.g.name)} with the spacing set.</p>`;
   if(!nSheets&&!L.tooBig.length)h+=`<p class="pp-wait">${P.glass.length?'Give the pieces their glass on the Price tab, and they are laid out here on that glass’s sheets.':'Add your glass on the Price tab (name, sheet size, price), give the pieces their glass there, and they are laid out here.'}</p>`;
   h+=`<p class="hint ly-key"><span class="ly-k k1"></span>break first, across the sheet <span class="ly-k k2"></span>then down each strip <span class="ly-k k3"></span>then across a block <span class="ly-k k4"></span>then the straight score between two paired pieces. Each piece then sits on its own piece of glass to cut it from. On sheets laid out tighter, score round each piece where it sits.</p>`;
-  for(const G of L.glasses){h+=`<h3 class="ly-glass"><span class="sw" style="background:${escH(G.g.color)}"></span>${escH(G.g.name)} <span>${fit2(+G.g.sw||12)} × ${fit2(+G.g.sh||12)} in sheets${G.g.grain?', grain kept':''}, ${({strips:'in strips',pairs:'in strips, pieces paired',tight:'tighter'})[G.g.lay||'pairs']}</span></h3><div class="ly-grid">`;
+  for(const G of L.glasses){h+=`<h3 class="ly-glass"><span class="sw" style="background:${escH(G.g.color)}"></span>${escH(G.g.name)} <span>${fit2(+G.g.sw||12)} × ${fit2(+G.g.sh||12)} in sheets${G.g.grain?', grain kept':''}, ${({strips:'in strips',pairs:'in strips, pieces paired',tight:'fitted by shape'})[G.g.lay||'tight']}</span></h3><div class="ly-grid">`;
     for(const s of G.sheets){const pct=s.area/(s.W*s.H)*100;
       h+=`<figure class="ly-card">${sheetSVG(s)}<figcaption><div><b>Sheet ${s.n} of ${G.sheets.length}</b> · ${s.pieces.length} piece${s.pieces.length>1?'s':''} · pieces cover ${Math.round(pct)}% of the sheet</div>`+
-        (s.mode==='tight'?`<span>Score round each piece where it sits; no straight breaks across.</span>`:'')+(s.left?`<span>A ${fit2(s.left.w)} × ${fit2(s.left.h)} in strip along the ${s.left.side} is left over.</span>`:'')+
+        (s.mode==='tight'?`<span>Score round each piece where it sits; no straight breaks across.</span>`:s.fills?`<span>${s.fills} smaller piece${s.fills>1?'s sit':' sits'} in the room beside bigger ones (no break line through ${s.fills>1?'them':'it'}): score round ${s.fills>1?'those':'it'} once its block is broken off.</span>`:'')+(s.left?`<span>A ${fit2(s.left.w)} × ${fit2(s.left.h)} in strip along the ${s.left.side} is left over.</span>`:'')+
         `<span class="ly-one"><button data-png="${G.g.id}:${s.n}">Picture</button><button data-dxf1="${G.g.id}:${s.n}">DXF</button><button data-print1="${G.g.id}:${s.n}">Full-size print</button></span></figcaption></figure>`;}
     h+='</div>';}
   V.innerHTML=h;}
