@@ -127,7 +127,7 @@ function prepare(){if(!S.src)return;if(S.go)holdSaves();
   S.work={w:ww,h:wh};S.lastGray=gr.slice();S.loadId++;S.running=true;setStatus('Enlarging…',true);
   worker.postMessage({type:'load',id:S.loadId,w:ww,h:wh,colored:S.colorFill,buf:gr.buffer,mx:mxa.buffer,ch:cha.buffer},[gr.buffer,mxa.buffer,cha.buffer]);
   updateLabels();}
-function params(){return{auto:$('threshAuto').checked,threshold:+$('thresh').value,invert:$('invert').checked,smooth:+$('smooth').value,exact:$('exactShapes').checked,dropText:$('dropText').checked,ovalToRect:$('ovalToRect').checked,photo:$('photoIn').checked&&!$('lightLead').checked,keepGaps:$('keepGaps').checked,joinPieces:$('joinPieces').checked,dropIslands:$('dropIslands').checked,square:$('squareUp').checked,fixes:fixesForWorker(),areas:areasForWorker(),halves:halvesForWorker(),inkAxes:!!S.wantInk||S.fixes.some(f=>f.mode==='half'),
+function params(){return{auto:$('threshAuto').checked,threshold:+$('thresh').value,invert:$('invert').checked,smooth:+$('smooth').value,exact:$('exactShapes').checked,dropText:$('dropText').checked,ovalToRect:$('ovalToRect').checked,photo:$('photoIn').checked&&!$('lightLead').checked,keepGaps:$('keepGaps').checked,joinPieces:$('joinPieces').checked,dropIslands:$('dropIslands').checked,keepRound:$('keepRound').checked,square:$('squareUp').checked,fixes:fixesForWorker(),areas:areasForWorker(),halves:halvesForWorker(),inkAxes:!!S.wantInk||S.fixes.some(f=>f.mode==='half'),
   lines:linesForWorker(),guides:guidesForWorker(),asDrawn:S.mode==='drawn',newHalf:widthIn()*S.workPPI/2,vecLines:vecLinesForWorker()};}
 // (Change width only on an SVG that is nothing but lines: the lines are taken from the file itself, exactly, rather
 // than traced back from a picture of them, which wobbled a little and blurred where lines meet at a sharp angle.
@@ -1331,6 +1331,7 @@ $('lightLead').addEventListener('change',()=>{if(!S.srcRaw)return;S.src=$('light
 $('keepGaps').addEventListener('change',()=>schedule(run,0));
 $('joinPieces').addEventListener('change',()=>schedule(run,0));
 $('dropIslands').addEventListener('change',()=>schedule(run,0));
+$('keepRound').addEventListener('change',()=>schedule(run,0));
 $('exactShapes').addEventListener('change',()=>{$('squareUp').disabled=!$('exactShapes').checked;schedule(run,0);});
 $('squareUp').addEventListener('change',()=>schedule(run,0));
 document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>{S.view=b.dataset.view;
@@ -1389,7 +1390,7 @@ function loadFile(file){if(file&&(file.type==='application/json'||/\.json$/i.tes
 $('fileInput').addEventListener('change',e=>{loadFile(e.target.files[0]);e.target.value='';});
 // ---- Project file: the picture (exactly as it was opened), every setting, all the fixes and whether it was levelled,
 // in one file. Fixes otherwise live only in this browser; a project can be kept, moved to another computer, or sent.
-const PROJECT_SETTINGS=['sizeW','sizeH','lockRatio','widthNum','unit','borderOn','borderNum','borderPos','smooth','thresh','threshAuto','invert','dropText','photoIn','lightLead','ovalToRect','dropIslands','joinPieces','keepGaps','exactShapes','squareUp','transparent','fixReach','pngPPI','exactSize'];
+const PROJECT_SETTINGS=['sizeW','sizeH','lockRatio','widthNum','unit','borderOn','borderNum','borderPos','smooth','thresh','threshAuto','invert','dropText','photoIn','lightLead','ovalToRect','dropIslands','keepRound','joinPieces','keepGaps','exactShapes','squareUp','transparent','fixReach','pngPPI','exactSize'];
 function projectSettings(){const o={};for(const id of PROJECT_SETTINGS){const e=$(id);if(!e)continue;o[id]=e.type==='checkbox'?e.checked:e.value;}return o;}
 function setProjectSettings(o){for(const id of PROJECT_SETTINGS){const e=$(id);if(!e||!(id in o))continue;if(e.type==='checkbox')e.checked=!!o[id];else e.value=o[id];}}
 $('saveProject').addEventListener('click',()=>{if(!S.src)return;const name=S.name+'-project.json',tgt=saveTarget('json',name);

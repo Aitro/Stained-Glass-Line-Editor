@@ -4,7 +4,7 @@
 // strip into blocks, and a block holding more than one piece is broken across once more; every piece then sits on
 // its own small piece of glass. Big pieces go first; small ones fill the room left beside them. Pieces of glass
 // with a grain keep the direction they have in the pattern; the others are turned to sit flat in their strip.
-S.layoutOn=false;S.tab='pattern';
+S.layoutOn=false;S.tab='pattern';S.layRun=0;
 if(!('layGap'in S.pr))S.pr.layGap=0.25;if(!('layEdge'in S.pr))S.pr.layEdge=0.25;
 function setTab(t){if(t!=='pattern'&&t!=='price'&&t!=='layout')t='pattern';S.tab=t;const app=document.querySelector('.app');
   if(t==='price')setPriceTab(true);else if(S.priceOn)setPriceTab(false);
@@ -92,7 +92,7 @@ function layoutPlan(){const M=S.prM,P=S.pr;if(!M)return null;const gap=Math.max(
       let best=null;
       for(const turn of g.grain?[false]:[false,true])for(const ord of orders)for(const low of[true,false]){
         const FW=turn?H:W,FH=turn?W:H,r=packSheets(items.slice().sort(ord),FW,FH,gap,edge,low,g.grain,true);
-        const score=r.tooBig.length*1e9+r.sheets.length*1e6+(r.sheets.length?(r.sheets[r.sheets.length-1].used+2*edge)*FW:0)+(turn?0.5:0);
+        const ls=r.sheets[r.sheets.length-1],score=r.tooBig.length*1e9+r.sheets.length*1e6+(ls?ls.pieces.reduce((t,q)=>t+q.p.white,0)*100+(ls.used+2*edge):0)+(turn?0.01:0);
         if(!best||score<best.score)best={score,r,turn,FW,FH};}
       sheets=best.r.sheets.map((sh,i)=>{const sht={g,W,H,n:i+1,mode,fills:sh.fills,pieces:sh.pieces,cuts:layoutCuts(sh,best.FW,best.FH,gap,edge),usedFrame:sh.used+2*edge};
         if(best.turn){// (laid out on the sheet turned a quarter: turned back, the same way round, so no piece is flipped)
@@ -185,11 +185,18 @@ function layoutCuts(s,W,H,gap,edge){const c=[];
 // (tighter: each piece fitted by its own shape, not its box, as high and then as far left on the sheet as it will go,
 // big pieces first. Worked on a grid of sixteenths of an inch: a piece is drawn a little large, and each piece already
 // placed is drawn larger again by the spacing, so the real gaps are never less than the spacing.)
-function nestSheets(bases,W,H,gap,edge,grain){let best=null;
-  for(const ord of[(a,b)=>b.p.white-a.p.white,(a,b)=>{const A=bbox(a.loops[a.outer]),B=bbox(b.loops[b.outer]);return Math.max(B.w,B.h)-Math.max(A.w,A.h);},(a,b)=>{const A=bbox(a.loops[a.outer]),B=bbox(b.loops[b.outer]);return Math.min(B.w,B.h)-Math.min(A.w,A.h);}]){
-    const r=nestOnce(bases.slice().sort(ord),W,H,gap,edge,grain),sc=r.tooBig.length*1e9+r.sheets.length*1e6+(r.sheets.length?r.sheets[r.sheets.length-1].maxY:0);if(!best||sc<best.sc)best={sc,r};}
+// (several orders are tried, the first three set (biggest by area, by length, by width), then shuffled ones for as long
+// as there is time; kept: the one with fewest sheets and, of those, the least glass on the last sheet. The shapes of
+// each piece at each turn are worked out once and shared by every try.)
+function nestSheets(bases,W,H,gap,edge,grain){let best=null;const cache=new Map(),t0=performance.now();let seed=1;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
+  const bw=b=>{const A=bbox(b.loops[b.outer]);return A;};
+  const orders=[a=>a.slice().sort((a,b)=>b.p.white-a.p.white),a=>a.slice().sort((a,b)=>{const A=bw(a),B=bw(b);return Math.max(B.w,B.h)-Math.max(A.w,A.h);}),a=>a.slice().sort((a,b)=>{const A=bw(a),B=bw(b);return Math.min(B.w,B.h)-Math.min(A.w,A.h);})];
+  for(let k=0;;k++){if(k>=3&&performance.now()-t0>2500)break;if(k>=60)break;
+    const order=k<3?orders[k](bases):bases.map(b=>({b,k:b.p.white*(0.55+0.9*rnd())})).sort((x,y)=>y.k-x.k).map(x=>x.b);
+    const r=nestOnce(order,W,H,gap,edge,grain,cache),last=r.sheets[r.sheets.length-1];
+    const sc=r.tooBig.length*1e9+r.sheets.length*1e6+(last?last.pieces.reduce((t,q)=>t+q.p.white,0)*100+last.maxY:0);if(!best||sc<best.sc)best={sc,r};}
   return best.r;}
-function nestOnce(order,W,H,gap,edge,grain){const res=16,GW=Math.floor(W*res),GH=Math.floor(H*res),gc=Math.ceil(gap*res),ec=Math.ceil(edge*res),sheets=[],tooBig=[];
+function nestOnce(order,W,H,gap,edge,grain,cache){const res=16,GW=Math.floor(W*res),GH=Math.floor(H*res),gc=Math.ceil(gap*res),ec=Math.ceil(edge*res),sheets=[],tooBig=[];
   const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
   const mask=(loops,bb,grow)=>{const pad=grow+2,w=Math.ceil(bb.w*res)+2*pad,h=Math.ceil(bb.h*res)+2*pad;cv.width=w;cv.height=h;cx.clearRect(0,0,w,h);cx.fillStyle=cx.strokeStyle='#000';
     cx.lineJoin='round';cx.lineWidth=1+2*grow;const path=new Path2D();for(const L of loops){L.forEach(([x,y],i)=>{const X=(x-bb.x0)*res+pad,Y=(y-bb.y0)*res+pad;i?path.lineTo(X,Y):path.moveTo(X,Y);});path.closePath();}
@@ -200,12 +207,19 @@ function nestOnce(order,W,H,gap,edge,grain){const res=16,GW=Math.floor(W*res),GH
   const newSheet=()=>{const occ=new Uint8Array(GW*GH);for(let y=0;y<GH;y++)for(let x=0;x<GW;x++)if(x<ec||y<ec||x>=GW-ec||y>=GH-ec)occ[y*GW+x]=1;
     const pre=new Int32Array(GH*(GW+1));const s={occ,pre,pieces:[],maxY:0};for(let y=0;y<GH;y++)rowPre(s,y);sheets.push(s);return s;};
   const rowPre=(s,y)=>{const o=y*(GW+1);s.pre[o]=0;for(let x=0;x<GW;x++)s.pre[o+x+1]=s.pre[o+x]+s.occ[y*GW+x];};
+  // (how much of the band just round a piece's spaced-out shape is already taken: 0 in open glass, 1 boxed in)
+  const touch=(s,m,X,Y)=>{let n=0,t=0;for(let r=0;r<m.rows.length;r++){const yy=Y+r;for(const[a,b]of m.rows[r]){t+=b-a+1;if(yy<0||yy>=GH){n+=b-a+1;continue;}const o=yy*(GW+1),xa=Math.max(0,X+a),xb=Math.min(GW-1,X+b);
+        n+=(X+a<0?-(X+a):0)+(X+b>=GW?X+b-GW+1:0);if(xb>=xa)n+=s.pre[o+xb+1]-s.pre[o+xa];}}return t?n/t:0;};
   const fitsAt=(s,m,X,Y)=>{for(let r=0;r<m.rows.length;r++){const runs=m.rows[r];if(!runs.length)continue;const yy=Y+r;if(yy<0||yy>=GH)return false;const o=yy*(GW+1);
       for(const[a,b]of runs){const xa=X+a,xb=X+b;if(xa<0||xb>=GW)return false;if(s.pre[o+xb+1]-s.pre[o+xa])return false;}}return true;};
-  for(const b of order){let placed=null;const opts=turns(b).map(a=>{const loops=b.loops.map(L=>rotPts(L,a)),bb=bbox(loops[b.outer]);return{a,loops,bb,m:mask(loops,bb,0),big:mask(loops,bb,gc)};});
+  for(const b of order){let placed=null;let opts=cache&&cache.get(b);if(!opts){opts=turns(b).map(a=>{const loops=b.loops.map(L=>rotPts(L,a)),bb=bbox(loops[b.outer]);return{a,loops,bb,m:mask(loops,bb,0),big:mask(loops,bb,gc),ring:mask(loops,bb,gc+2)};});if(cache)cache.set(b,opts);}
     if(!opts.some(o=>o.bb.w<=W-2*edge+1e-9&&o.bb.h<=H-2*edge+1e-9)){const bb=bbox(b.loops[b.outer]);tooBig.push({p:b.p,w:Math.min(bb.w,bb.h),h:Math.max(bb.w,bb.h)});continue;}
     for(const s of sheets.concat([null])){const sh=s||newSheet();let best=null;
-      for(const o of opts){const m=o.m;search:for(let Y=-m.pad;Y<=GH-m.h+m.pad;Y++){if(best&&Y+m.h>=best.Y+best.o.m.h)break;for(let X=-m.pad;X<=GW-m.w+m.pad;X++)if(fitsAt(sh,m,X,Y)){if(!best||Y+m.h<best.Y+best.o.m.h||(Y+m.h===best.Y+best.o.m.h&&X<best.X))best={o,X,Y};break search;}}}
+      // (for each turn, the first places it fits, row by row from the top; of all of them, the one sitting highest
+      // and most snugly against what is already there: its bottom edge, less a credit for the neighbours it touches)
+      for(const o of opts){const m=o.m;let found=0;for(let Y=-m.pad;Y<=GH-m.h+m.pad&&found<10;Y++){if(best&&(Y+m.h)/GH-0.6>best.sc)break;
+          for(let X=-m.pad;X<=GW-m.w+m.pad;X++)if(fitsAt(sh,m,X,Y)){found++;const c=touch(sh,o.ring,X-(o.ring.pad-m.pad),Y-(o.ring.pad-m.pad)),sc=(Y+m.h)/GH-0.6*c;
+            if(!best||sc<best.sc)best={o,X,Y,sc};break;}}}
       if(best){placed={s:sh,...best};break;}
       if(!s){sheets.pop();break;}}
     if(!placed){const bb=bbox(b.loops[b.outer]);tooBig.push({p:b.p,w:Math.min(bb.w,bb.h),h:Math.max(bb.w,bb.h)});continue;}
@@ -251,7 +265,9 @@ function sheetSVG(s,opt){opt=opt||{};const g=s.g,pad=0.15;
 function layoutRender(){const V=$('layoutView');if(!S.layoutOn||!S.prM)return;const P=S.pr;
   // (worked out again only when something it depends on changed)
   const key=JSON.stringify([S.prM.url,P.layGap,P.layEdge,P.glass.map(g=>[g.id,g.sw,g.sh,g.grain,g.rough,g.lay,g.color,g.name]),S.prM.pieces.map(p=>p.g)]);
-  const L=S.layKey===key&&S.layPlan?S.layPlan:layoutPlan();S.layPlan=L;S.layKey=key;
+  if(S.layKey!==key||!S.layPlan){if(!V.querySelector('.ly-working'))V.insertAdjacentHTML('afterbegin','<p class="pp-wait ly-working">Laying the pieces out…</p>');
+    const run=++S.layRun;setTimeout(()=>{if(run!==S.layRun)return;S.layPlan=layoutPlan();S.layKey=key;layoutRender();},30);return;}
+  const L=S.layPlan;
   const nSheets=L.glasses.reduce((t,G)=>t+G.sheets.length,0);
   let h=`<div class="ly-bar"><div class="ly-sum"><b>${nSheets} sheet${nSheets===1?'':'s'} of glass</b>`+(nSheets?` · ${L.glasses.map(G=>`${G.sheets.length} ${escH(G.g.name)}`).join(', ')}`:'')+`</div>
     <div class="ly-acts"><button class="primary" id="lyPics"${nSheets?'':' disabled'}>Save sheet pictures</button><button id="lyPrint"${nSheets?'':' disabled'}>Full-size print</button><button id="lyDxf"${nSheets?'':' disabled'}>Save DXF for each sheet</button></div></div>`;

@@ -156,6 +156,7 @@ function process(p){
   if(!p.asDrawn&&!colorIn)built.strokes=smoothOutline(built.strokes,m,med,built.junctions);
   if(!p.asDrawn&&rectInfo&&rectInfo.ok)built.strokes=rectFrame(built.strokes,rectInfo.geo,built.rot);
   const strokes=built.strokes;
+  if(p.keepRound&&!built.rot&&!vec)built.fillets=built.fillets.concat(findFillets(strokes,dmap,W,H,Math.max(1,med/2),+p.newHalf||Math.max(1,med/2)));
   const fl=[],fo=[0],cl=[],co=[0];for(const f of built.fillets){for(const q of f.fill)fl.push(q[1]+0.5,q[0]+0.5);fo.push(fl.length/2);for(const q of f.curve)cl.push(q[1]+0.5,q[0]+0.5);co.push(cl.length/2);}
   const flat=[],offs=[0],hwf=[];
   // the original line's half-width at each point (largest distance-to-paper nearby), with a running

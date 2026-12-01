@@ -420,6 +420,7 @@ details.pp-sec[open]>summary{margin-bottom:8px}
           <label class="check"><input id="photoIn" type="checkbox"><span>Picture is a photo of a finished panel<br><span class="hint">Picks out the lead from the glass, even dark glass, drops glass texture and labels, and makes an oval border exact. Change width only keeps the lines closest to the photo</span></span></label>
           <label class="check"><input id="lightLead" type="checkbox"><span>Photo with silver or copper lines<br><span class="hint">For a finished panel whose solder lines are lighter than the glass, like silver lines on black glass: the light grey lines are picked out and the outer came becomes the border line</span></span></label>
           <label class="check"><input id="ovalToRect" type="checkbox"><span>Make an oval border rectangular<br><span class="hint">For a panel with a band of border pieces between two ovals: the picture inside is kept, its lines are carried out to a rectangle, and the band becomes a rectangular border the same width, with mitred corners</span></span></label>
+          <label class="check"><input id="keepRound" type="checkbox" checked><span>Keep rounded corners where lines meet<br><span class="hint">Where the drawing rounds the inside corners at a joint, the new lines keep that rounding (the glass piece's corner stays round). Turn off for sharp joints.</span></span></label>
           <label class="check"><input id="dropIslands" type="checkbox" checked><span>Remove circles inside pieces<br><span class="hint">A small ring that touches no other line (a circle within a circle) can't be cut in glass, so it is left out</span></span></label>
           <label class="check"><input id="joinPieces" type="checkbox"><span>Join pieces drawn apart<br><span class="hint">For designs where every piece has its own outline with a thin white gap between pieces: each gap becomes one shared lead line, and a shape standing on its own is joined to the nearest line</span></span></label>
           <label class="check"><input id="keepGaps" type="checkbox"><span>Keep narrow gaps between lines<br><span class="hint">For clean, crowded drawings: lines drawn close together, and the thin tips of pieces, are traced as drawn instead of being run together. Leave off for scans with broken or hollow lines</span></span></label>
@@ -741,6 +742,7 @@ function process(p){
   if(!p.asDrawn&&!colorIn)built.strokes=smoothOutline(built.strokes,m,med,built.junctions);
   if(!p.asDrawn&&rectInfo&&rectInfo.ok)built.strokes=rectFrame(built.strokes,rectInfo.geo,built.rot);
   const strokes=built.strokes;
+  if(p.keepRound&&!built.rot&&!vec)built.fillets=built.fillets.concat(findFillets(strokes,dmap,W,H,Math.max(1,med/2),+p.newHalf||Math.max(1,med/2)));
   const fl=[],fo=[0],cl=[],co=[0];for(const f of built.fillets){for(const q of f.fill)fl.push(q[1]+0.5,q[0]+0.5);fo.push(fl.length/2);for(const q of f.curve)cl.push(q[1]+0.5,q[0]+0.5);co.push(cl.length/2);}
   const flat=[],offs=[0],hwf=[];
   // the original line's half-width at each point (largest distance-to-paper nearby), with a running
@@ -3797,6 +3799,55 @@ function previewGuide(G0){const{exact,g:G}=guideParts(G0);if(exact)return G;cons
   // (smoothed a little, as the finished line will be)
   for(let pass=0;pass<2;pass++){const c=out.slice();for(let i=2;i+3<out.length;i+=2){out[i]=(c[i-2]+2*c[i]+c[i+2])/4;out[i+1]=(c[i-1]+2*c[i+1]+c[i+3])/4;}}
   return out;}
+// Where lines meet, many drawings round each inside corner a little (the glass piece's corner is rounded, which
+// is kinder to cut and to foil). The new lines meet sharp, so each corner between two lines at a joint is
+// measured in the drawing: the ink reaches further into the corner, along the line halving it, than a sharp
+// corner's would. From how much further, the corner's roundness (a circle touching both lines' edges) is worked
+// out, and the same rounding is drawn in at the new line width: a filled corner, its edge a smooth arc.
+// Strokes are lists of [y, x] in work pixels; dmap is the drawing's distance to paper (0 on paper).
+function findFillets(strokes,dmap,W,H,hs,hn){const out=[],tol=Math.max(2,1.6*hn,1.3*hs),L=Math.max(3*hs,4);
+  const ink=(y,x)=>{const xi=Math.round(x),yi=Math.round(y);if(xi<0||yi<0||xi>=W||yi>=H)return false;return dmap[yi*W+xi]>0.35;};
+  // a point along a stroke, a distance d on from index i going one way (dir +1 / -1)
+  const along=(S,i,dir,d)=>{let acc=0,j=i;while(j+dir>=0&&j+dir<S.length){const a=S[j],b=S[j+dir],l=Math.hypot(b[0]-a[0],b[1]-a[1]);if(acc+l>=d){const f=(d-acc)/(l||1);return[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f];}acc+=l;j+=dir;}return S[j];};
+  const bb=strokes.map(S=>{let y0=1e9,x0=1e9,y1=-1e9,x1=-1e9;for(const[y,x]of S){if(y<y0)y0=y;if(x<x0)x0=x;if(y>y1)y1=y;if(x>x1)x1=x;}return[y0-tol,x0-tol,y1+tol,x1+tol];});
+  const nearest=(p,s)=>{const S=strokes[s],b=bb[s];if(p[0]<b[0]||p[0]>b[2]||p[1]<b[1]||p[1]>b[3])return null;let best=null;
+    for(let k=0;k+1<S.length;k++){const a=S[k],c=S[k+1],ey=c[0]-a[0],ex=c[1]-a[1],l2=ey*ey+ex*ex;let t=l2>1e-9?((p[0]-a[0])*ey+(p[1]-a[1])*ex)/l2:0;t=Math.max(0,Math.min(1,t));
+      const q=[a[0]+t*ey,a[1]+t*ex],d=Math.hypot(q[0]-p[0],q[1]-p[1]);if(!best||d<best.d)best={d,k,t,q};}return best;};
+  // the joints: stroke ends lying on another stroke, or near another stroke's end; ends close together are one joint
+  const ends=[];strokes.forEach((S,s)=>{if(S.length<2)return;const closed=Math.hypot(S[0][0]-S[S.length-1][0],S[0][1]-S[S.length-1][1])<0.5;if(closed)return;ends.push({s,i:0,dir:1,p:S[0]},{s,i:S.length-1,dir:-1,p:S[S.length-1]});});
+  const used=new Uint8Array(ends.length),groups=[];
+  for(let a=0;a<ends.length;a++){if(used[a])continue;const g=[ends[a]];used[a]=1;for(let b=a+1;b<ends.length;b++)if(!used[b]&&Math.hypot(ends[b].p[0]-ends[a].p[0],ends[b].p[1]-ends[a].p[1])<tol){g.push(ends[b]);used[b]=1;}groups.push(g);}
+  for(const g of groups){const mine=new Set(g.map(e=>e.s));let C=[g.reduce((t,e)=>t+e.p[0],0)/g.length,g.reduce((t,e)=>t+e.p[1],0)/g.length];
+    // (each arm: its line, from two points along it, and the drawing's half-width there)
+    const hd=q=>{const xi=Math.round(q[1]),yi=Math.round(q[0]);return xi>=0&&yi>=0&&xi<W&&yi<H?Math.max(0.5,dmap[yi*W+xi]-0.5):hs;};
+    const arm=(S,i,dir)=>{const p1=along(S,i,dir,0.7*L),p2=along(S,i,dir,1.5*L);return{p1,p2,ang:Math.atan2(p1[0]-C[0],p1[1]-C[1]),h:hd(p2)};};
+    const arms=g.map(e=>arm(strokes[e.s],e.i,e.dir));
+    // (a line running on through the joint: two arms, one each way; the joint sits on it)
+    for(let s=0;s<strokes.length;s++){if(mine.has(s))continue;const n=nearest(C,s);if(!n||n.d>tol)continue;const S=strokes[s];
+      if(n.k===0&&n.t<0.05||n.k===S.length-2&&n.t>0.95)continue;C=n.q;
+      const S2=S.slice(0,n.k+1).concat([C],S.slice(n.k+1)),ci=n.k+1;arms.push(arm(S2,ci,-1),arm(S2,ci,1));}
+    if(arms.length<2||(g.length<2&&arms.length<3))continue;
+    arms.sort((a,b)=>a.ang-b.ang);
+    for(let k=0;k<arms.length;k++){const A1=arms[k],A2=arms[(k+1)%arms.length],a1=A1.ang,a2=k+1<arms.length?A2.ang:A2.ang+2*Math.PI,th=a2-a1;
+      if(th<20*Math.PI/180||th>155*Math.PI/180)continue;
+      const bi=(a1+a2)/2,by=Math.sin(bi),bx=Math.cos(bi),sh=Math.sin(th/2);
+      // (the corner's own point: where the two arms' lines cross, not where the trace happened to join them)
+      let P0=C;{const d1=[A1.p2[0]-A1.p1[0],A1.p2[1]-A1.p1[1]],d2=[A2.p2[0]-A2.p1[0],A2.p2[1]-A2.p1[1]],den=d1[1]*d2[0]-d1[0]*d2[1];
+        if(Math.abs(den)>1e-6){const t=((A2.p1[1]-A1.p1[1])*d2[0]-(A2.p1[0]-A1.p1[0])*d2[1])/den,X=[A1.p1[0]+d1[0]*t,A1.p1[1]+d1[1]*t];if(Math.hypot(X[0]-C[0],X[1]-C[1])<1.5*tol)P0=X;}}
+      // (how far the drawing's ink reaches into the corner, against a sharp corner's reach with these lines' widths)
+      const hl=Math.max(A1.h,A2.h);let e=0;for(let d=0;d<14*hl;d+=0.25){if(!ink(P0[0]+by*d,P0[1]+bx*d))break;e=d;}
+      const e0=hl/sh,r=(e-e0)/(1/sh-1);if(!(r>=0.6*hl)||r>10*hl)continue;
+      // the rounded corner at the new width: the corner point of the two lines' inside edges, where the circle
+      // touches each edge, and the arc between
+      const A=[P0[0]+by*hn/sh,P0[1]+bx*hn/sh],tn=r/Math.tan(th/2),Cc=[A[0]+by*r/sh,A[1]+bx*r/sh];
+      const T1=[A[0]+Math.sin(a1)*tn,A[1]+Math.cos(a1)*tn],T2=[A[0]+Math.sin(a2)*tn,A[1]+Math.cos(a2)*tn];
+      const s1=Math.atan2(T1[0]-Cc[0],T1[1]-Cc[1]);let s2=Math.atan2(T2[0]-Cc[0],T2[1]-Cc[1]);
+      // (the short way round, the side facing the corner)
+      let sw=s2-s1;while(sw>Math.PI)sw-=2*Math.PI;while(sw<-Math.PI)sw+=2*Math.PI;
+      const N=Math.max(6,Math.ceil(Math.abs(sw)*r/1.5)),arc=[],cur=[];
+      for(let i=0;i<=N;i++){const t=s1+sw*i/N,u=[Math.sin(t),Math.cos(t)];arc.push([Cc[0]+u[0]*r,Cc[1]+u[1]*r]);cur.push([Cc[0]+u[0]*(r+hn),Cc[1]+u[1]*(r+hn)]);}
+      out.push({fill:[P0,...arc],curve:cur});}}
+  return out;}
 </script>
 
 <script>
@@ -3928,7 +3979,7 @@ function prepare(){if(!S.src)return;if(S.go)holdSaves();
   S.work={w:ww,h:wh};S.lastGray=gr.slice();S.loadId++;S.running=true;setStatus('Enlarging…',true);
   worker.postMessage({type:'load',id:S.loadId,w:ww,h:wh,colored:S.colorFill,buf:gr.buffer,mx:mxa.buffer,ch:cha.buffer},[gr.buffer,mxa.buffer,cha.buffer]);
   updateLabels();}
-function params(){return{auto:$('threshAuto').checked,threshold:+$('thresh').value,invert:$('invert').checked,smooth:+$('smooth').value,exact:$('exactShapes').checked,dropText:$('dropText').checked,ovalToRect:$('ovalToRect').checked,photo:$('photoIn').checked&&!$('lightLead').checked,keepGaps:$('keepGaps').checked,joinPieces:$('joinPieces').checked,dropIslands:$('dropIslands').checked,square:$('squareUp').checked,fixes:fixesForWorker(),areas:areasForWorker(),halves:halvesForWorker(),inkAxes:!!S.wantInk||S.fixes.some(f=>f.mode==='half'),
+function params(){return{auto:$('threshAuto').checked,threshold:+$('thresh').value,invert:$('invert').checked,smooth:+$('smooth').value,exact:$('exactShapes').checked,dropText:$('dropText').checked,ovalToRect:$('ovalToRect').checked,photo:$('photoIn').checked&&!$('lightLead').checked,keepGaps:$('keepGaps').checked,joinPieces:$('joinPieces').checked,dropIslands:$('dropIslands').checked,keepRound:$('keepRound').checked,square:$('squareUp').checked,fixes:fixesForWorker(),areas:areasForWorker(),halves:halvesForWorker(),inkAxes:!!S.wantInk||S.fixes.some(f=>f.mode==='half'),
   lines:linesForWorker(),guides:guidesForWorker(),asDrawn:S.mode==='drawn',newHalf:widthIn()*S.workPPI/2,vecLines:vecLinesForWorker()};}
 // (Change width only on an SVG that is nothing but lines: the lines are taken from the file itself, exactly, rather
 // than traced back from a picture of them, which wobbled a little and blurred where lines meet at a sharp angle.
@@ -5132,6 +5183,7 @@ $('lightLead').addEventListener('change',()=>{if(!S.srcRaw)return;S.src=$('light
 $('keepGaps').addEventListener('change',()=>schedule(run,0));
 $('joinPieces').addEventListener('change',()=>schedule(run,0));
 $('dropIslands').addEventListener('change',()=>schedule(run,0));
+$('keepRound').addEventListener('change',()=>schedule(run,0));
 $('exactShapes').addEventListener('change',()=>{$('squareUp').disabled=!$('exactShapes').checked;schedule(run,0);});
 $('squareUp').addEventListener('change',()=>schedule(run,0));
 document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>{S.view=b.dataset.view;
@@ -5190,7 +5242,7 @@ function loadFile(file){if(file&&(file.type==='application/json'||/\.json$/i.tes
 $('fileInput').addEventListener('change',e=>{loadFile(e.target.files[0]);e.target.value='';});
 // ---- Project file: the picture (exactly as it was opened), every setting, all the fixes and whether it was levelled,
 // in one file. Fixes otherwise live only in this browser; a project can be kept, moved to another computer, or sent.
-const PROJECT_SETTINGS=['sizeW','sizeH','lockRatio','widthNum','unit','borderOn','borderNum','borderPos','smooth','thresh','threshAuto','invert','dropText','photoIn','lightLead','ovalToRect','dropIslands','joinPieces','keepGaps','exactShapes','squareUp','transparent','fixReach','pngPPI','exactSize'];
+const PROJECT_SETTINGS=['sizeW','sizeH','lockRatio','widthNum','unit','borderOn','borderNum','borderPos','smooth','thresh','threshAuto','invert','dropText','photoIn','lightLead','ovalToRect','dropIslands','keepRound','joinPieces','keepGaps','exactShapes','squareUp','transparent','fixReach','pngPPI','exactSize'];
 function projectSettings(){const o={};for(const id of PROJECT_SETTINGS){const e=$(id);if(!e)continue;o[id]=e.type==='checkbox'?e.checked:e.value;}return o;}
 function setProjectSettings(o){for(const id of PROJECT_SETTINGS){const e=$(id);if(!e||!(id in o))continue;if(e.type==='checkbox')e.checked=!!o[id];else e.value=o[id];}}
 $('saveProject').addEventListener('click',()=>{if(!S.src)return;const name=S.name+'-project.json',tgt=saveTarget('json',name);
@@ -6030,7 +6082,7 @@ async function priceSheet(){const M=S.prM,C=priceCalc(),P=S.pr;if(!M||!C)return 
 // strip into blocks, and a block holding more than one piece is broken across once more; every piece then sits on
 // its own small piece of glass. Big pieces go first; small ones fill the room left beside them. Pieces of glass
 // with a grain keep the direction they have in the pattern; the others are turned to sit flat in their strip.
-S.layoutOn=false;S.tab='pattern';
+S.layoutOn=false;S.tab='pattern';S.layRun=0;
 if(!('layGap'in S.pr))S.pr.layGap=0.25;if(!('layEdge'in S.pr))S.pr.layEdge=0.25;
 function setTab(t){if(t!=='pattern'&&t!=='price'&&t!=='layout')t='pattern';S.tab=t;const app=document.querySelector('.app');
   if(t==='price')setPriceTab(true);else if(S.priceOn)setPriceTab(false);
@@ -6118,7 +6170,7 @@ function layoutPlan(){const M=S.prM,P=S.pr;if(!M)return null;const gap=Math.max(
       let best=null;
       for(const turn of g.grain?[false]:[false,true])for(const ord of orders)for(const low of[true,false]){
         const FW=turn?H:W,FH=turn?W:H,r=packSheets(items.slice().sort(ord),FW,FH,gap,edge,low,g.grain,true);
-        const score=r.tooBig.length*1e9+r.sheets.length*1e6+(r.sheets.length?(r.sheets[r.sheets.length-1].used+2*edge)*FW:0)+(turn?0.5:0);
+        const ls=r.sheets[r.sheets.length-1],score=r.tooBig.length*1e9+r.sheets.length*1e6+(ls?ls.pieces.reduce((t,q)=>t+q.p.white,0)*100+(ls.used+2*edge):0)+(turn?0.01:0);
         if(!best||score<best.score)best={score,r,turn,FW,FH};}
       sheets=best.r.sheets.map((sh,i)=>{const sht={g,W,H,n:i+1,mode,fills:sh.fills,pieces:sh.pieces,cuts:layoutCuts(sh,best.FW,best.FH,gap,edge),usedFrame:sh.used+2*edge};
         if(best.turn){// (laid out on the sheet turned a quarter: turned back, the same way round, so no piece is flipped)
@@ -6211,11 +6263,18 @@ function layoutCuts(s,W,H,gap,edge){const c=[];
 // (tighter: each piece fitted by its own shape, not its box, as high and then as far left on the sheet as it will go,
 // big pieces first. Worked on a grid of sixteenths of an inch: a piece is drawn a little large, and each piece already
 // placed is drawn larger again by the spacing, so the real gaps are never less than the spacing.)
-function nestSheets(bases,W,H,gap,edge,grain){let best=null;
-  for(const ord of[(a,b)=>b.p.white-a.p.white,(a,b)=>{const A=bbox(a.loops[a.outer]),B=bbox(b.loops[b.outer]);return Math.max(B.w,B.h)-Math.max(A.w,A.h);},(a,b)=>{const A=bbox(a.loops[a.outer]),B=bbox(b.loops[b.outer]);return Math.min(B.w,B.h)-Math.min(A.w,A.h);}]){
-    const r=nestOnce(bases.slice().sort(ord),W,H,gap,edge,grain),sc=r.tooBig.length*1e9+r.sheets.length*1e6+(r.sheets.length?r.sheets[r.sheets.length-1].maxY:0);if(!best||sc<best.sc)best={sc,r};}
+// (several orders are tried, the first three set (biggest by area, by length, by width), then shuffled ones for as long
+// as there is time; kept: the one with fewest sheets and, of those, the least glass on the last sheet. The shapes of
+// each piece at each turn are worked out once and shared by every try.)
+function nestSheets(bases,W,H,gap,edge,grain){let best=null;const cache=new Map(),t0=performance.now();let seed=1;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
+  const bw=b=>{const A=bbox(b.loops[b.outer]);return A;};
+  const orders=[a=>a.slice().sort((a,b)=>b.p.white-a.p.white),a=>a.slice().sort((a,b)=>{const A=bw(a),B=bw(b);return Math.max(B.w,B.h)-Math.max(A.w,A.h);}),a=>a.slice().sort((a,b)=>{const A=bw(a),B=bw(b);return Math.min(B.w,B.h)-Math.min(A.w,A.h);})];
+  for(let k=0;;k++){if(k>=3&&performance.now()-t0>2500)break;if(k>=60)break;
+    const order=k<3?orders[k](bases):bases.map(b=>({b,k:b.p.white*(0.55+0.9*rnd())})).sort((x,y)=>y.k-x.k).map(x=>x.b);
+    const r=nestOnce(order,W,H,gap,edge,grain,cache),last=r.sheets[r.sheets.length-1];
+    const sc=r.tooBig.length*1e9+r.sheets.length*1e6+(last?last.pieces.reduce((t,q)=>t+q.p.white,0)*100+last.maxY:0);if(!best||sc<best.sc)best={sc,r};}
   return best.r;}
-function nestOnce(order,W,H,gap,edge,grain){const res=16,GW=Math.floor(W*res),GH=Math.floor(H*res),gc=Math.ceil(gap*res),ec=Math.ceil(edge*res),sheets=[],tooBig=[];
+function nestOnce(order,W,H,gap,edge,grain,cache){const res=16,GW=Math.floor(W*res),GH=Math.floor(H*res),gc=Math.ceil(gap*res),ec=Math.ceil(edge*res),sheets=[],tooBig=[];
   const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
   const mask=(loops,bb,grow)=>{const pad=grow+2,w=Math.ceil(bb.w*res)+2*pad,h=Math.ceil(bb.h*res)+2*pad;cv.width=w;cv.height=h;cx.clearRect(0,0,w,h);cx.fillStyle=cx.strokeStyle='#000';
     cx.lineJoin='round';cx.lineWidth=1+2*grow;const path=new Path2D();for(const L of loops){L.forEach(([x,y],i)=>{const X=(x-bb.x0)*res+pad,Y=(y-bb.y0)*res+pad;i?path.lineTo(X,Y):path.moveTo(X,Y);});path.closePath();}
@@ -6226,12 +6285,19 @@ function nestOnce(order,W,H,gap,edge,grain){const res=16,GW=Math.floor(W*res),GH
   const newSheet=()=>{const occ=new Uint8Array(GW*GH);for(let y=0;y<GH;y++)for(let x=0;x<GW;x++)if(x<ec||y<ec||x>=GW-ec||y>=GH-ec)occ[y*GW+x]=1;
     const pre=new Int32Array(GH*(GW+1));const s={occ,pre,pieces:[],maxY:0};for(let y=0;y<GH;y++)rowPre(s,y);sheets.push(s);return s;};
   const rowPre=(s,y)=>{const o=y*(GW+1);s.pre[o]=0;for(let x=0;x<GW;x++)s.pre[o+x+1]=s.pre[o+x]+s.occ[y*GW+x];};
+  // (how much of the band just round a piece's spaced-out shape is already taken: 0 in open glass, 1 boxed in)
+  const touch=(s,m,X,Y)=>{let n=0,t=0;for(let r=0;r<m.rows.length;r++){const yy=Y+r;for(const[a,b]of m.rows[r]){t+=b-a+1;if(yy<0||yy>=GH){n+=b-a+1;continue;}const o=yy*(GW+1),xa=Math.max(0,X+a),xb=Math.min(GW-1,X+b);
+        n+=(X+a<0?-(X+a):0)+(X+b>=GW?X+b-GW+1:0);if(xb>=xa)n+=s.pre[o+xb+1]-s.pre[o+xa];}}return t?n/t:0;};
   const fitsAt=(s,m,X,Y)=>{for(let r=0;r<m.rows.length;r++){const runs=m.rows[r];if(!runs.length)continue;const yy=Y+r;if(yy<0||yy>=GH)return false;const o=yy*(GW+1);
       for(const[a,b]of runs){const xa=X+a,xb=X+b;if(xa<0||xb>=GW)return false;if(s.pre[o+xb+1]-s.pre[o+xa])return false;}}return true;};
-  for(const b of order){let placed=null;const opts=turns(b).map(a=>{const loops=b.loops.map(L=>rotPts(L,a)),bb=bbox(loops[b.outer]);return{a,loops,bb,m:mask(loops,bb,0),big:mask(loops,bb,gc)};});
+  for(const b of order){let placed=null;let opts=cache&&cache.get(b);if(!opts){opts=turns(b).map(a=>{const loops=b.loops.map(L=>rotPts(L,a)),bb=bbox(loops[b.outer]);return{a,loops,bb,m:mask(loops,bb,0),big:mask(loops,bb,gc),ring:mask(loops,bb,gc+2)};});if(cache)cache.set(b,opts);}
     if(!opts.some(o=>o.bb.w<=W-2*edge+1e-9&&o.bb.h<=H-2*edge+1e-9)){const bb=bbox(b.loops[b.outer]);tooBig.push({p:b.p,w:Math.min(bb.w,bb.h),h:Math.max(bb.w,bb.h)});continue;}
     for(const s of sheets.concat([null])){const sh=s||newSheet();let best=null;
-      for(const o of opts){const m=o.m;search:for(let Y=-m.pad;Y<=GH-m.h+m.pad;Y++){if(best&&Y+m.h>=best.Y+best.o.m.h)break;for(let X=-m.pad;X<=GW-m.w+m.pad;X++)if(fitsAt(sh,m,X,Y)){if(!best||Y+m.h<best.Y+best.o.m.h||(Y+m.h===best.Y+best.o.m.h&&X<best.X))best={o,X,Y};break search;}}}
+      // (for each turn, the first places it fits, row by row from the top; of all of them, the one sitting highest
+      // and most snugly against what is already there: its bottom edge, less a credit for the neighbours it touches)
+      for(const o of opts){const m=o.m;let found=0;for(let Y=-m.pad;Y<=GH-m.h+m.pad&&found<10;Y++){if(best&&(Y+m.h)/GH-0.6>best.sc)break;
+          for(let X=-m.pad;X<=GW-m.w+m.pad;X++)if(fitsAt(sh,m,X,Y)){found++;const c=touch(sh,o.ring,X-(o.ring.pad-m.pad),Y-(o.ring.pad-m.pad)),sc=(Y+m.h)/GH-0.6*c;
+            if(!best||sc<best.sc)best={o,X,Y,sc};break;}}}
       if(best){placed={s:sh,...best};break;}
       if(!s){sheets.pop();break;}}
     if(!placed){const bb=bbox(b.loops[b.outer]);tooBig.push({p:b.p,w:Math.min(bb.w,bb.h),h:Math.max(bb.w,bb.h)});continue;}
@@ -6277,7 +6343,9 @@ function sheetSVG(s,opt){opt=opt||{};const g=s.g,pad=0.15;
 function layoutRender(){const V=$('layoutView');if(!S.layoutOn||!S.prM)return;const P=S.pr;
   // (worked out again only when something it depends on changed)
   const key=JSON.stringify([S.prM.url,P.layGap,P.layEdge,P.glass.map(g=>[g.id,g.sw,g.sh,g.grain,g.rough,g.lay,g.color,g.name]),S.prM.pieces.map(p=>p.g)]);
-  const L=S.layKey===key&&S.layPlan?S.layPlan:layoutPlan();S.layPlan=L;S.layKey=key;
+  if(S.layKey!==key||!S.layPlan){if(!V.querySelector('.ly-working'))V.insertAdjacentHTML('afterbegin','<p class="pp-wait ly-working">Laying the pieces out…</p>');
+    const run=++S.layRun;setTimeout(()=>{if(run!==S.layRun)return;S.layPlan=layoutPlan();S.layKey=key;layoutRender();},30);return;}
+  const L=S.layPlan;
   const nSheets=L.glasses.reduce((t,G)=>t+G.sheets.length,0);
   let h=`<div class="ly-bar"><div class="ly-sum"><b>${nSheets} sheet${nSheets===1?'':'s'} of glass</b>`+(nSheets?` · ${L.glasses.map(G=>`${G.sheets.length} ${escH(G.g.name)}`).join(', ')}`:'')+`</div>
     <div class="ly-acts"><button class="primary" id="lyPics"${nSheets?'':' disabled'}>Save sheet pictures</button><button id="lyPrint"${nSheets?'':' disabled'}>Full-size print</button><button id="lyDxf"${nSheets?'':' disabled'}>Save DXF for each sheet</button></div></div>`;
