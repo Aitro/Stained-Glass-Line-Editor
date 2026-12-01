@@ -19,7 +19,7 @@ function priceLoadSettings(){let v=null;try{v=JSON.parse(localStorage.getItem(PR
   return o;}
 // (an item from this browser or a project file: only plain ids, a real colour, numbers that are numbers)
 function cleanItem(it){if(!it||typeof it!=='object'||typeof it.id!=='string'||!/^[\w-]{1,40}$/.test(it.id))return null;const o={id:it.id,name:String(it.name==null?'':it.name).slice(0,80)};
-  if('color'in it||'sw'in it){o.color=/^#[0-9a-f]{6}$/i.test(it.color)?it.color:'#8fb3d9';o.sw=Math.max(0,+it.sw||12);o.sh=Math.max(0,+it.sh||12);o.grain=!!it.grain;o.rough=!!it.rough;if(['strips','pairs','tight'].includes(it.lay))o.lay=it.lay;}
+  if('color'in it||'sw'in it){o.color=/^#[0-9a-f]{6}$/i.test(it.color)?it.color:'#8fb3d9';o.sw=Math.max(0,+it.sw||12);o.sh=Math.max(0,+it.sh||12);o.grain=!!it.grain;o.rough=!!it.rough;if(typeof it.tex==='string'&&/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(it.tex)&&it.tex.length<600000)o.tex=it.tex;if(['strips','pairs','tight'].includes(it.lay))o.lay=it.lay;}
   if('yd'in it)o.yd=Math.max(0,+it.yd||36);o.price=Math.max(0,+it.price||0);
   if('per'in it){o.per=['panel','piece','inch'].includes(it.per)?it.per:'panel';o.use=['both','foil','came'].includes(it.use)?it.use:'both';}return o;}
 function priceSaveSettings(){try{localStorage.setItem(PRICE_KEY,JSON.stringify(S.pr));}catch(e){}}
@@ -39,11 +39,12 @@ function priceLoadTags(){S.prTags=[];S.prUndo=[];
 function priceSaveTags(){const k=tagKey();try{if(k)localStorage.setItem(k,JSON.stringify(S.prTags));}catch(e){}}
 function srcToPage(sx,sy){return pageGeom().map(...outPos(...srcToWork(sx,sy)));}
 function pageToSrc(px,py){return workToSrc(...pageToWorkInternal(px,py));}
-function priceProjectData(){return{settings:S.pr,tags:S.prTags};}
+function priceProjectData(){return{settings:S.pr,tags:S.prTags,layout:layoutProjectData()};}
 function priceProjectLoad(P){if(!P||typeof P!=='object')return;
   // (the project's glass, foil and other materials are added to your list where they are missing; your own
   // prices and rates stay as they are)
   const s=P.settings||{};for(const k of['glass','foil','extras'])if(Array.isArray(s[k]))for(const raw of s[k]){const it=cleanItem(raw);if(it&&!S.pr[k].some(x=>x.id===it.id))S.pr[k].push(it);}
+  layoutProjectLoad(P.layout);
   priceSaveSettings();S.prTags=Array.isArray(P.tags)?P.tags.filter(t=>t&&isFinite(t.sx)&&isFinite(t.sy)):[];priceSaveTags();
   if(S.prM)priceApplyTags();if(S.priceOn){priceRail();priceBar();}}
 
@@ -163,7 +164,7 @@ function priceRail(){const P=S.pr,R=$('priceRail');
     <label class="check"><input type="checkbox" data-k="countTime"${P.countTime?' checked':''}><span>Count my time in my cost</span></label></section>`;
   h+=`<section class="group"><div class="label">Markup</div>${nf('waste','Glass cutting waste','%',1)}${nf('overhead','Overhead, on materials','%',1,'Blades, grinder bits, cutting oil, power, tool wear.')}${nf('profit','Profit, on everything','%',1)}</section>`;
   h+=`<section class="group"><div class="label">Glass</div>`+(P.glass.length?'':'<p class="hint">No glass yet. Add each glass you use with its sheet size and what you paid for the sheet.</p>')+
-    P.glass.map(g=>li('glass',g,`<input type="color" data-f="color" value="${escH(g.color||'#8fb3d9')}" aria-label="Colour of ${escH(g.name)}" title="Colour on the pattern">${tf('name',g.name,'Name')}<span class="pr-sub">${nn('sw',g.sw,'Sheet width, inches','3.6em')}<i>×</i>${nn('sh',g.sh,'Sheet height, inches','3.6em','in')}${nn('price',g.price,'Price of the sheet','5.4em','$')}<span class="pr-per">${money((+g.price||0)/Math.max(1e-6,(+g.sw||12)*(+g.sh||12))*144)}/sq ft</span></span>`)).join('')+
+    P.glass.map(g=>li('glass',g,`<input type="color" data-f="color" value="${escH(g.color||'#8fb3d9')}" aria-label="Colour of ${escH(g.name)}" title="Colour on the pattern">${tf('name',g.name,'Name')}<span class="pr-sub">${nn('sw',g.sw,'Sheet width, inches','3.6em')}<i>×</i>${nn('sh',g.sh,'Sheet height, inches','3.6em','in')}${nn('price',g.price,'Price of the sheet','5.4em','$')}<span class="pr-per">${money((+g.price||0)/Math.max(1e-6,(+g.sw||12)*(+g.sh||12))*144)}/sq ft</span></span><span class="pr-tex">${g.tex?`<img src="${g.tex}" alt="Photo of ${escH(g.name)}"><button class="pr-untex" data-untex="${g.id}">Remove photo</button>`:''}<label class="pr-texbtn">${g.tex?'Change photo':'Add a photo of this glass'}<input type="file" accept="image/*" data-tex="${g.id}" hidden></label></span>`)).join('')+
     `<button class="pr-add" data-add="glass">Add glass</button>${nf('untagged','Price for pieces not given a glass yet','$/sq ft',0.5,'Until you click a piece with one of your glasses, it is counted at this price, so the total is never missing pieces.')}</section>`;
   if(P.method==='foil')h+=`<section class="group"><div class="label">Foil</div>`+P.foil.map(f=>li('foil',f,`<label class="pr-def" title="Used for every piece not set to another foil"><input type="radio" name="defFoil" data-deffoil="${f.id}"${P.defFoil===f.id?' checked':''}> usual</label>${tf('name',f.name,'Name')}<span class="pr-sub">${nn('yd',f.yd,'Roll length, yards','3.6em','yd')}${nn('price',f.price,'Price of the roll','5.4em','$')}<span class="pr-per">${((+f.price||0)/Math.max(1e-6,(+f.yd||36)*36)*100).toFixed(2)}¢/in</span></span>`)).join('')+
     `<button class="pr-add" data-add="foil">Add foil</button>${nf('overlap','Extra for overlap at each wrap','%',1)}</section>`;
@@ -181,9 +182,16 @@ function priceRail(){const P=S.pr,R=$('priceRail');
     const it=t.closest('.pr-item');if(it&&t.dataset.f){const o=P[it.dataset.list].find(x=>x.id===it.dataset.id);if(!o)return;o[t.dataset.f]=t.type==='number'?Math.max(0,+t.value||0):t.value;
       const per=it.querySelector('.pr-per');if(per)per.textContent=it.dataset.list==='glass'?money((+o.price||0)/Math.max(1e-6,(+o.sw||12)*(+o.sh||12))*144)+'/sq ft':((+o.price||0)/Math.max(1e-6,(+o.yd||36)*36)*100).toFixed(2)+'¢/in';changed(false);}});
   R.addEventListener('change',e=>{const t=e.target;if(t.dataset.deffoil){S.pr.defFoil=t.dataset.deffoil;changed(false);}
-    if('bead'in t.dataset&&+t.value){S.pr.ozFt=+t.value;changed(true);}});
+    if('bead'in t.dataset&&+t.value){S.pr.ozFt=+t.value;changed(true);}
+    // (a photo of the glass, for the colour preview: made small, kept with the glass)
+    if(t.dataset.tex&&t.files&&t.files[0]){const g=S.pr.glass.find(x=>x.id===t.dataset.tex),f=t.files[0];if(!g)return;const url=URL.createObjectURL(f),im=new Image();
+      // (mirrored four ways into one tile, so the photo repeats across a big piece with no visible seams)
+      im.onload=()=>{const k=Math.min(1,400/Math.max(im.width,im.height)),w=Math.max(1,Math.round(im.width*k)),h=Math.max(1,Math.round(im.height*k)),c=document.createElement('canvas');c.width=2*w;c.height=2*h;
+        const x=c.getContext('2d');for(const[sx,sy]of[[1,1],[-1,1],[1,-1],[-1,-1]]){x.setTransform(sx,0,0,sy,sx<0?2*w:0,sy<0?2*h:0);x.drawImage(im,0,0,w,h);}URL.revokeObjectURL(url);g.tex=c.toDataURL('image/jpeg',0.85);texCache.delete(g.id);changed(true);};
+      im.onerror=()=>{URL.revokeObjectURL(url);$('note').textContent='That photo could not be opened. Try a JPG or PNG.';};im.src=url;}});
   R.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const P=S.pr;
     if(b.dataset.method){P.method=b.dataset.method;changed(true);return;}
+    if(b.dataset.untex){const g=P.glass.find(x=>x.id===b.dataset.untex);if(g){delete g.tex;texCache.delete(g.id);}changed(true);return;}
     if(b.dataset.add){const L=b.dataset.add,id=newId(L[0]);
       if(L==='glass'){const used=P.glass.length,cols=['#c0392b','#e67e22','#f1c40f','#27ae60','#2980b9','#8e44ad','#16a085','#7f8c8d'];P.glass.push({id,name:'Glass '+(used+1),color:cols[used%cols.length],sw:12,sh:12,price:18});S.prBrush={kind:'glass',id};}
       else if(L==='foil')P.foil.push({id,name:'Foil',yd:36,price:12.99});else P.extras.push({id,name:'',price:0,per:'panel',use:'both'});
@@ -207,9 +215,12 @@ function priceBar(){const B=$('priceBar'),P=S.pr,br=S.prBrush,list=br.kind==='fo
   if(P.method==='foil')h+=`<div class="seg" role="group" aria-label="What a click sets"><button data-kind="glass" aria-pressed="${br.kind==='glass'}">glass</button><button data-kind="foil" aria-pressed="${br.kind==='foil'}">foil</button></div>`;
   h+=`<div class="pb-chips" role="group" aria-label="${br.kind==='foil'?'Foil':'Glass'} to give">`+(list.length?list.map(x=>`<button data-brush="${x.id}" title="${escH(x.name||'')}" aria-pressed="${br.id===x.id}">${br.kind==='glass'?`<span class="sw" style="background:${escH(x.color||'#8fb3d9')}"></span>`:''}<span class="nm">${escH(x.name||'(no name)')}</span></button>`).join(''):'<span class="hint">'+(br.kind==='glass'?'Add your glass in the list on the left first.':'Add a foil on the left first.')+'</span>')+
     `<button data-brush="" aria-pressed="${br.id===null&&br.chose===true}" title="${br.kind==='glass'?'Take the glass off a piece':'Back to the usual foil'}">${br.kind==='glass'?'no glass':'usual foil'}</button></div>`;
+  h+=`<button id="prPreview" aria-pressed="${!!S.prPreview}" title="See the panel in its glass colours (or the glass photos you added)">Preview colours</button>`+(S.prPreview?`<button id="prPreviewSave">Save preview picture</button>`:'');
   h+=`<button id="prUndo"${S.prUndo&&S.prUndo.length?'':' disabled'} title="Undo the last pieces given a glass (Ctrl+Z)">Undo</button><label class="check pb-nums"><input type="checkbox" id="prNums"${P.nums?' checked':''}><span>Numbers</span></label>`;
   B.innerHTML=h;}
 $('priceBar').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='prUndo'){priceUndo();return;}
+  if(b.id==='prPreview'){S.prPreview=!S.prPreview;if(S.prPreview&&!S.layPlan&&Object.values(S.lyPhoto).some(v=>v&&v.sheet))S.layPlan=layoutPlan();priceBar();priceDraw();return;}
+  if(b.id==='prPreviewSave'){previewSave();return;}
   if(b.dataset.kind){S.prBrush={kind:b.dataset.kind,id:null,chose:b.dataset.kind==='foil'};priceBar();priceDraw();return;}
   if('brush' in b.dataset){S.prBrush.id=b.dataset.brush||null;S.prBrush.chose=true;priceBar();}});
 $('priceBar').addEventListener('change',e=>{if(e.target.id==='prNums'){S.pr.nums=e.target.checked;priceSaveSettings();priceDraw();}});
@@ -220,12 +231,19 @@ function placePriceLayer(){const L=$('priceLayer'),img=$('view');if(!S.priceOn||
   L.setAttribute('viewBox','0 0 '+img.naturalWidth+' '+img.naturalHeight);L.setAttribute('preserveAspectRatio','xMidYMid meet');}
 function piecePath(p){return p.loops.map(L=>'M'+L.map(q=>(q[0]*OUT_PPI).toFixed(1)+','+(q[1]*OUT_PPI).toFixed(1)).join('L')+'Z').join('');}
 function pieceFill(p){const P=S.pr;if(S.prBrush.kind==='foil'&&P.method==='foil'){const f=p.f&&P.foil.find(x=>x.id===p.f);return f?{fill:FOILCOL[P.foil.indexOf(f)%FOILCOL.length],cls:'pc foil'}:{fill:'transparent',cls:'pc'};}
-  const g=p.g&&P.glass.find(x=>x.id===p.g);return g?{fill:g.color||'#8fb3d9',cls:'pc'}:{fill:'url(#prStripe)',cls:'pc none'};}
+  const g=p.g&&P.glass.find(x=>x.id===p.g);
+  if(S.prPreview)return g?{fill:sheetTexFor(p)?`url(#ps_${p.n})`:g.tex?`url(#tx_${g.id})`:(g.color||'#8fb3d9'),cls:'pc pv'}:{fill:'#ecebe6',cls:'pc pv'};
+  return g?{fill:g.color||'#8fb3d9',cls:'pc'}:{fill:'url(#prStripe)',cls:'pc none'};}
+// (a glass photo is laid on the pieces at about 4 inches across, the way a sheet's texture looks in a panel)
+const TEX_IN=6,texCache=new Map();
 const FOILCOL=['#b8733380','#d4a01780','#4f7cac80','#2e9d5a80'];
 function priceDraw(){const L=$('priceLayer');if(!S.priceOn){return;}placePriceLayer();const M=S.prM;if(!M||!S.go){L.innerHTML='';return;}
-  const k=1/layerScale();let h=`<defs><pattern id="prStripe" width="${14*k}" height="${14*k}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="${14*k}" height="${14*k}" fill="rgba(255,255,255,.0)"/><rect width="${5*k}" height="${14*k}" fill="rgba(210,57,44,.28)"/></pattern></defs>`;
+  const k=1/layerScale();let h=`<defs><pattern id="prStripe" width="${14*k}" height="${14*k}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="${14*k}" height="${14*k}" fill="rgba(255,255,255,.0)"/><rect width="${5*k}" height="${14*k}" fill="rgba(210,57,44,.28)"/></pattern>`+
+    (S.prPreview?M.pieces.map(p=>{const t=sheetTexFor(p);if(!t)return'';const{q,ph}=t;
+      return`<pattern id="ps_${p.n}" patternUnits="userSpaceOnUse" width="${t.W}" height="${t.H}" patternTransform="scale(${OUT_PPI}) rotate(${(-q.a*180/Math.PI).toFixed(4)}) translate(${(-q.ox).toFixed(4)} ${(-q.oy).toFixed(4)})"><image href="${ph.sheet}" width="${t.W}" height="${t.H}" preserveAspectRatio="none"/></pattern>`;}).join(''):'')+
+    (S.prPreview?S.pr.glass.filter(g=>g.tex).map(g=>{const w=TEX_IN*OUT_PPI;return`<pattern id="tx_${g.id}" patternUnits="userSpaceOnUse" width="${w}" height="${w}"><image href="${g.tex}" width="${w}" height="${w}" preserveAspectRatio="xMidYMid slice"/></pattern>`;}).join(''):'')+`</defs>`;
   for(const p of M.pieces){const f=pieceFill(p);h+=`<path id="pc${p.n}" class="${f.cls}" d="${piecePath(p)}" fill="${f.fill}" fill-rule="evenodd"/>`;}
-  if(S.pr.nums){const fs=Math.max(9*k,Math.min(14*k,0.12*OUT_PPI));
+  if(S.pr.nums&&!S.prPreview){const fs=Math.max(9*k,Math.min(14*k,0.12*OUT_PPI));
     for(const p of M.pieces){const r=Math.sqrt(p.white)*OUT_PPI;h+=`<text class="pc-num" x="${p.ip[0].toFixed(1)}" y="${(p.ip[1]+fs*0.35).toFixed(1)}" style="font-size:${Math.min(fs,r*0.6).toFixed(1)}px;stroke-width:${3*k}px">${p.n}</text>`;}}
   L.innerHTML=h;}
 {let paint=null;const L=$('priceLayer');
@@ -241,6 +259,18 @@ function priceDraw(){const L=$('priceLayer');if(!S.priceOn){return;}placePriceLa
   L.addEventListener('pointerup',end);L.addEventListener('pointercancel',end);}
 function priceTip(p){const g=p.g&&S.pr.glass.find(x=>x.id===p.g);return'Piece '+p.n+': '+(g?g.name:'no glass yet')+', '+num(p.area,2)+' sq in, '+num(p.perim,1)+' in round the edge';}
 
+// (the preview as a picture: each piece in its glass, the lead lines over it)
+async function previewSave(){const M=S.prM;if(!M)return;const img=new Image();img.src=M.url;await img.decode();
+  const sc=Math.min(1,3000/Math.max(img.naturalWidth,img.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*sc);c.height=Math.round(img.naturalHeight*sc);const g=c.getContext('2d');
+  g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.setTransform(sc,0,0,sc,0,0);
+  const pats=new Map();for(const gl of S.pr.glass)if(gl.tex){const t=new Image();t.src=gl.tex;await t.decode();const p=g.createPattern(t,'repeat'),s=TEX_IN*OUT_PPI/Math.max(t.width,t.height);p.setTransform(new DOMMatrix([s,0,0,s,0,0]));pats.set(gl.id,p);}
+  const sheets=new Map();
+  for(const p of M.pieces){const gl=p.g&&S.pr.glass.find(x=>x.id===p.g),path=new Path2D(piecePath(p)),t=sheetTexFor(p);
+    if(t){let im=sheets.get(t.ph.sheet);if(!im){im=new Image();im.src=t.ph.sheet;await im.decode();sheets.set(t.ph.sheet,im);}
+      g.save();g.clip(path,'evenodd');g.scale(OUT_PPI,OUT_PPI);g.rotate(-t.q.a);g.translate(-t.q.ox,-t.q.oy);g.drawImage(im,0,0,t.W,t.H);g.restore();continue;}
+    g.fillStyle=gl?(pats.get(gl.id)||gl.color||'#8fb3d9'):'#ecebe6';g.fill(path,'evenodd');}
+  g.globalCompositeOperation='multiply';g.drawImage(img,0,0);g.globalCompositeOperation='source-over';
+  const name=S.name+'-preview.png',tgt=saveTarget('png',name),bl=await new Promise(r=>c.toBlob(r,'image/png'));await save(bl,'png',tgt,name);}
 // (the panel beside the picture: the price, what it is made of, and the lists)
 function priceRenderPanel(){const E=$('pricePanel');if(!S.priceOn)return;const M=S.prM,C=priceCalc();if(!M||!C)return;const P=S.pr;
   const inSq=M.panelArea,wIn=(M.GW-2)/M.ppi-2*MARGIN_IN,hIn=(M.GH-2)/M.ppi-2*MARGIN_IN;

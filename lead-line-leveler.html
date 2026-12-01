@@ -169,6 +169,7 @@ main{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
 .fix-layer .check-piece{fill:rgba(240,130,0,.18);stroke:#e07800}
 .fix-layer .check-dot{fill:#e07800;stroke:#fff}
 .fix-layer .check-label{fill:#8a4300;stroke:#fff;paint-order:stroke;font-family:system-ui,sans-serif;font-weight:600}
+.fix-layer .check-label.fix{font-weight:400;fill:#5c3a12}
 /* lines drawn by hand (violet), over the lead they became */
 .fix-layer .added-line{fill:none;stroke-linecap:round;opacity:.9;pointer-events:none}
 .fix-layer .added-line.hand{stroke:#7b3fbf}
@@ -329,6 +330,30 @@ details.pp-sec[open]>summary{margin-bottom:8px}
 .ly-k.k4{border-color:#2471a3;border-top-style:dotted}
 .ly-mode{display:flex;align-items:center;gap:8px;font-size:.85rem;width:100%}
 .ly-mode select{flex:1;min-width:0;font-size:.82rem;padding:4px}
+
+.price-layer .pc.pv{fill-opacity:1}
+.pr-tex{display:flex;align-items:center;gap:8px;width:100%;flex-wrap:wrap}
+.pr-tex img{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
+.pr-texbtn{font-size:.8rem;color:var(--accent);cursor:pointer;text-decoration:underline}
+.pr-untex{font-size:.78rem;padding:3px 8px}
+.ly-photo{margin-left:auto;font-size:.8rem;padding:4px 10px}
+.ly-ed{border:2px solid var(--accent);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;background:var(--bg)}
+.ly-ed-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ly-ed-top h3{margin:0;font:600 1rem/1.3 var(--f-body)}
+.ly-ed p{margin:0;font-size:.9rem}
+.ly-ed-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ly-ed-svg{width:100%;max-height:70vh;background:#222;border-radius:8px;touch-action:none;user-select:none}
+.ly-ed-svg.sheet{background:#fff}
+.ly-quad{fill:rgba(46,125,230,.12);stroke:#2e7de6;stroke-width:3;vector-effect:non-scaling-stroke}
+.ly-dot{cursor:grab}.ly-dot circle{fill:#2e7de6;stroke:#fff;stroke-width:3;vector-effect:non-scaling-stroke}.ly-dot text{fill:#fff;text-anchor:middle;font-weight:700;pointer-events:none}
+.ly-epc{cursor:grab}.ly-epc path{fill:rgba(255,255,255,.18);stroke:#111;stroke-width:.03;stroke-dasharray:.12 .07}
+.ly-epc.fixed path{stroke-dasharray:none;stroke-width:.04}
+.ly-epc.sel path{stroke:#2e7de6;stroke-width:.06;fill:rgba(46,125,230,.15)}
+.ly-epc text{font-size:.3px;text-anchor:middle;font-weight:700;fill:#111;stroke:#fff;stroke-width:.06px;paint-order:stroke;pointer-events:none}
+.ly-dab{fill:rgba(220,40,40,.55)}
+.ly-flawimg{pointer-events:none;image-rendering:pixelated}
+.primary-like{align-self:flex-start;background:var(--accent);color:#fff;border-radius:8px;padding:8px 14px;cursor:pointer;font-weight:600}
+.linkish{color:var(--accent);text-decoration:underline;cursor:pointer;font-size:.85rem}
 </style>
 
 <div class="app">
@@ -5090,7 +5115,11 @@ $('fixDraw').addEventListener('click',()=>{closeFixPop();setAreaMode(false);S.sy
 // Every glass piece (the white space between lines) is looked at for what is hard to cut or likely to break:
 // a point sharper than about 30 degrees, an inside curve deeper than it is wide, a sliver under 1/4 inch wide, or a
 // piece too small to hold while grinding. Each is marked on the picture so it can be changed with the line tools.
-const CHECK={pointDeg:30,pointArm:0.12,narrow:0.25,tinyArea:0.15,pocketDepth:0.3,pocketRatio:0.7};
+const CHECK={pointDeg:30,pointArm:0.12,narrow:0.25,tinyArea:0.15,pocketDepth:0.3,pocketRatio:0.7,neck:0.3,neckLobe:2.2};
+// (what to do about each kind of trouble, shown under its mark)
+const CHECK_FIX={'tiny piece':'merge it into a neighbour, or make it bigger','sliver':'widen it, or merge it into a neighbour; solder will cover most of it',
+  'sharp point':'blunt or round the tip a little; thin points snap off','deep inside curve':'add a line across the curve to make two pieces, or make it shallower',
+  'thin neck':'add a line across the neck to make two pieces, or widen it; glass tends to break here'};
 async function runCheck(){if(!S.resultURL)return;const id=++S.checkRun;const c=await cutLoops(true);if(id!==S.checkRun)return;const ppi=c.ppi,marks=[];
   // (how wide each piece is at its widest: the biggest circle that fits inside it)
   const{lab,GW,GH,outside}=c,D=new Float32Array(GW*GH),INF=1e9;for(let i=0;i<GW*GH;i++)D[i]=lab[i]>=0&&lab[i]!==outside?INF:0;
@@ -5102,6 +5131,18 @@ async function runCheck(){if(!S.resultURL)return;const id=++S.checkRun;const c=a
   for(const[o,{L}]of outer){const iss=[],area=c.area[o]/(ppi*ppi),width=2*rmax[o]/ppi;
     if(area<CHECK.tinyArea)iss.push({t:'tiny piece',p:centroid(L)});
     else if(width<CHECK.narrow)iss.push({t:'sliver: under 1/4 inch wide',p:centroid(L)});
+    // (a thin neck: the piece pinches to under CHECK.neck across, between two parts each much wider; cut on its
+    // own, glass tends to crack across the pinch. Found by keeping only the piece's inside wider than the neck:
+    // if that falls into two or more wide parts, they are joined only by a neck)
+    else{const t=CHECK.neck/2*ppi,lobes=[];const bb=pieceBox(lab,GW,GH,o,L,ppi);const seen=new Uint8Array((bb.x1-bb.x0+1)*(bb.y1-bb.y0+1)),bw=bb.x1-bb.x0+1;
+      for(let y=bb.y0;y<=bb.y1;y++)for(let x=bb.x0;x<=bb.x1;x++){const i=y*GW+x,si=(y-bb.y0)*bw+(x-bb.x0);if(seen[si]||lab[i]!==o||D[i]<t)continue;
+        let mx=0,cells=[];const st=[[x,y]];seen[si]=1;while(st.length){const[cx,cy]=st.pop();const ci=cy*GW+cx;cells.push(ci);if(D[ci]>mx)mx=D[ci];
+          for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const nx=cx+dx,ny=cy+dy;if(nx<bb.x0||ny<bb.y0||nx>bb.x1||ny>bb.y1)continue;const ni=ny*GW+nx,nsi=(ny-bb.y0)*bw+(nx-bb.x0);if(seen[nsi]||lab[ni]!==o||D[ni]<t)continue;seen[nsi]=1;st.push([nx,ny]);}}
+        if(mx>=CHECK.neckLobe*t)lobes.push({cells,mx});}
+      if(lobes.length>=2){// (the neck: midway between the closest points of the two biggest wide parts)
+        lobes.sort((a,b)=>b.cells.length-a.cells.length);const A=lobes[0].cells,B=lobes[1].cells,step=Math.max(1,Math.floor(B.length/400));let best=null;
+        for(let a=0;a<A.length;a+=Math.max(1,Math.floor(A.length/400)))for(let b=0;b<B.length;b+=step){const ax=A[a]%GW,ay=(A[a]/GW)|0,bx=B[b]%GW,by=(B[b]/GW)|0,d=(ax-bx)**2+(ay-by)**2;if(!best||d<best.d)best={d,x:(ax+bx)/2,y:(ay+by)/2};}
+        if(best)iss.push({t:'thin neck: under '+fracIn(CHECK.neck)+' across',p:[(best.x-1)/ppi,(best.y-1)/ppi]});}}
     // (evenly spaced points round the outline)
     const R=resampleLoop(L,0.02);const n=R.length;if(n<12){if(iss.length)marks.push({L,iss});continue;}
     let sa=0;for(let i=0;i<n;i++){const a=R[i],b=R[(i+1)%n];sa+=a[0]*b[1]-b[0]*a[1];}const sgn=Math.sign(sa)||1;
@@ -5120,6 +5161,10 @@ async function runCheck(){if(!S.resultURL)return;const id=++S.checkRun;const c=a
   const cnt={};for(const m of marks)for(const q of m.iss){const t=q.t.replace(/ \(.*\)/,'').replace(/:.*/,'');cnt[t]=(cnt[t]||0)+1;}
   $('note').textContent=marks.length?'Pieces to look at: '+Object.entries(cnt).map(([t,n])=>n+' '+t+(n>1?'s':'')).join(', ')+'. They are marked in orange.':'No hard-to-cut pieces found.';
   drawFixLayer();}
+// (the grid box round a piece, from its outline, one cell of room each side)
+function pieceBox(lab,GW,GH,o,L,ppi){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const[x,y]of L){const gx=x*ppi+1,gy=y*ppi+1;if(gx<x0)x0=gx;if(gy<y0)y0=gy;if(gx>x1)x1=gx;if(gy>y1)y1=gy;}
+  return{x0:Math.max(0,Math.floor(x0)-1),y0:Math.max(0,Math.floor(y0)-1),x1:Math.min(GW-1,Math.ceil(x1)+1),y1:Math.min(GH-1,Math.ceil(y1)+1)};}
+const fracIn=v=>{const n=Math.round(v*16);const g=(a,b)=>b?g(b,a%b):a,d=g(n,16);return(n/d)+'/'+(16/d)+'"';};
 function centroid(L){let x=0,y=0;for(const p of L){x+=p[0];y+=p[1];}return[x/L.length,y/L.length];}
 function resampleLoop(L,step){const out=[];let carry=0;for(let i=0;i<L.length;i++){const a=L[i],b=L[(i+1)%L.length],d=Math.hypot(b[0]-a[0],b[1]-a[1]);let t=carry;
     while(t<d){out.push([a[0]+(b[0]-a[0])*t/d,a[1]+(b[1]-a[1])*t/d]);t+=step;}carry=t-d;}return out;}
@@ -5129,7 +5174,9 @@ function hullIdx(P){const idx=P.map((_,i)=>i).sort((a,b)=>P[a][0]-P[b][0]||P[a][
   // (in the order the outline runs, so each hull edge spans the stretch of outline between its two ends)
   return[...new Set([...lo.slice(0,-1),...up.slice(0,-1)])].sort((a,b)=>a-b);}
 function checkMarkup(k){let h='';for(const m of S.checkMarks){h+=`<polygon class="check-piece" points="${m.poly.map(q=>q[0].toFixed(1)+','+q[1].toFixed(1)).join(' ')}" style="stroke-width:${2*k}px"/>`;
-    for(const q of m.iss){h+=`<circle class="check-dot" cx="${q.p[0]}" cy="${q.p[1]}" r="${6*k}" style="stroke-width:${2*k}px"/><text class="check-label" x="${q.p[0]+9*k}" y="${q.p[1]-7*k}" style="font-size:${12*k}px;stroke-width:${3*k}px">${q.t}</text>`;}}
+    for(const q of m.iss){const fx=CHECK_FIX[q.t.replace(/ \(.*\)/,'').replace(/:.*/,'')];
+      h+=`<circle class="check-dot" cx="${q.p[0]}" cy="${q.p[1]}" r="${6*k}" style="stroke-width:${2*k}px"><title>${q.t}${fx?': '+fx:''}</title></circle><text class="check-label" x="${q.p[0]+9*k}" y="${q.p[1]-7*k}" style="font-size:${12*k}px;stroke-width:${3*k}px">${q.t}</text>`+
+        (fx?`<text class="check-label fix" x="${q.p[0]+9*k}" y="${q.p[1]+8*k}" style="font-size:${10.5*k}px;stroke-width:${3*k}px">${fx}</text>`:'');}}
   return h;}
 S.checkRun=0;
 $('fixCheck').addEventListener('click',()=>{S.checkOn=!S.checkOn;$('fixCheck').setAttribute('aria-pressed',String(S.checkOn));if(S.checkOn){$('note').textContent='Checking the pieces…';runCheck();}else{S.checkMarks=null;$('note').textContent='';drawFixLayer();}});
@@ -5781,7 +5828,7 @@ function priceLoadSettings(){let v=null;try{v=JSON.parse(localStorage.getItem(PR
   return o;}
 // (an item from this browser or a project file: only plain ids, a real colour, numbers that are numbers)
 function cleanItem(it){if(!it||typeof it!=='object'||typeof it.id!=='string'||!/^[\w-]{1,40}$/.test(it.id))return null;const o={id:it.id,name:String(it.name==null?'':it.name).slice(0,80)};
-  if('color'in it||'sw'in it){o.color=/^#[0-9a-f]{6}$/i.test(it.color)?it.color:'#8fb3d9';o.sw=Math.max(0,+it.sw||12);o.sh=Math.max(0,+it.sh||12);o.grain=!!it.grain;o.rough=!!it.rough;if(['strips','pairs','tight'].includes(it.lay))o.lay=it.lay;}
+  if('color'in it||'sw'in it){o.color=/^#[0-9a-f]{6}$/i.test(it.color)?it.color:'#8fb3d9';o.sw=Math.max(0,+it.sw||12);o.sh=Math.max(0,+it.sh||12);o.grain=!!it.grain;o.rough=!!it.rough;if(typeof it.tex==='string'&&/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(it.tex)&&it.tex.length<600000)o.tex=it.tex;if(['strips','pairs','tight'].includes(it.lay))o.lay=it.lay;}
   if('yd'in it)o.yd=Math.max(0,+it.yd||36);o.price=Math.max(0,+it.price||0);
   if('per'in it){o.per=['panel','piece','inch'].includes(it.per)?it.per:'panel';o.use=['both','foil','came'].includes(it.use)?it.use:'both';}return o;}
 function priceSaveSettings(){try{localStorage.setItem(PRICE_KEY,JSON.stringify(S.pr));}catch(e){}}
@@ -5801,11 +5848,12 @@ function priceLoadTags(){S.prTags=[];S.prUndo=[];
 function priceSaveTags(){const k=tagKey();try{if(k)localStorage.setItem(k,JSON.stringify(S.prTags));}catch(e){}}
 function srcToPage(sx,sy){return pageGeom().map(...outPos(...srcToWork(sx,sy)));}
 function pageToSrc(px,py){return workToSrc(...pageToWorkInternal(px,py));}
-function priceProjectData(){return{settings:S.pr,tags:S.prTags};}
+function priceProjectData(){return{settings:S.pr,tags:S.prTags,layout:layoutProjectData()};}
 function priceProjectLoad(P){if(!P||typeof P!=='object')return;
   // (the project's glass, foil and other materials are added to your list where they are missing; your own
   // prices and rates stay as they are)
   const s=P.settings||{};for(const k of['glass','foil','extras'])if(Array.isArray(s[k]))for(const raw of s[k]){const it=cleanItem(raw);if(it&&!S.pr[k].some(x=>x.id===it.id))S.pr[k].push(it);}
+  layoutProjectLoad(P.layout);
   priceSaveSettings();S.prTags=Array.isArray(P.tags)?P.tags.filter(t=>t&&isFinite(t.sx)&&isFinite(t.sy)):[];priceSaveTags();
   if(S.prM)priceApplyTags();if(S.priceOn){priceRail();priceBar();}}
 
@@ -5925,7 +5973,7 @@ function priceRail(){const P=S.pr,R=$('priceRail');
     <label class="check"><input type="checkbox" data-k="countTime"${P.countTime?' checked':''}><span>Count my time in my cost</span></label></section>`;
   h+=`<section class="group"><div class="label">Markup</div>${nf('waste','Glass cutting waste','%',1)}${nf('overhead','Overhead, on materials','%',1,'Blades, grinder bits, cutting oil, power, tool wear.')}${nf('profit','Profit, on everything','%',1)}</section>`;
   h+=`<section class="group"><div class="label">Glass</div>`+(P.glass.length?'':'<p class="hint">No glass yet. Add each glass you use with its sheet size and what you paid for the sheet.</p>')+
-    P.glass.map(g=>li('glass',g,`<input type="color" data-f="color" value="${escH(g.color||'#8fb3d9')}" aria-label="Colour of ${escH(g.name)}" title="Colour on the pattern">${tf('name',g.name,'Name')}<span class="pr-sub">${nn('sw',g.sw,'Sheet width, inches','3.6em')}<i>×</i>${nn('sh',g.sh,'Sheet height, inches','3.6em','in')}${nn('price',g.price,'Price of the sheet','5.4em','$')}<span class="pr-per">${money((+g.price||0)/Math.max(1e-6,(+g.sw||12)*(+g.sh||12))*144)}/sq ft</span></span>`)).join('')+
+    P.glass.map(g=>li('glass',g,`<input type="color" data-f="color" value="${escH(g.color||'#8fb3d9')}" aria-label="Colour of ${escH(g.name)}" title="Colour on the pattern">${tf('name',g.name,'Name')}<span class="pr-sub">${nn('sw',g.sw,'Sheet width, inches','3.6em')}<i>×</i>${nn('sh',g.sh,'Sheet height, inches','3.6em','in')}${nn('price',g.price,'Price of the sheet','5.4em','$')}<span class="pr-per">${money((+g.price||0)/Math.max(1e-6,(+g.sw||12)*(+g.sh||12))*144)}/sq ft</span></span><span class="pr-tex">${g.tex?`<img src="${g.tex}" alt="Photo of ${escH(g.name)}"><button class="pr-untex" data-untex="${g.id}">Remove photo</button>`:''}<label class="pr-texbtn">${g.tex?'Change photo':'Add a photo of this glass'}<input type="file" accept="image/*" data-tex="${g.id}" hidden></label></span>`)).join('')+
     `<button class="pr-add" data-add="glass">Add glass</button>${nf('untagged','Price for pieces not given a glass yet','$/sq ft',0.5,'Until you click a piece with one of your glasses, it is counted at this price, so the total is never missing pieces.')}</section>`;
   if(P.method==='foil')h+=`<section class="group"><div class="label">Foil</div>`+P.foil.map(f=>li('foil',f,`<label class="pr-def" title="Used for every piece not set to another foil"><input type="radio" name="defFoil" data-deffoil="${f.id}"${P.defFoil===f.id?' checked':''}> usual</label>${tf('name',f.name,'Name')}<span class="pr-sub">${nn('yd',f.yd,'Roll length, yards','3.6em','yd')}${nn('price',f.price,'Price of the roll','5.4em','$')}<span class="pr-per">${((+f.price||0)/Math.max(1e-6,(+f.yd||36)*36)*100).toFixed(2)}¢/in</span></span>`)).join('')+
     `<button class="pr-add" data-add="foil">Add foil</button>${nf('overlap','Extra for overlap at each wrap','%',1)}</section>`;
@@ -5943,9 +5991,16 @@ function priceRail(){const P=S.pr,R=$('priceRail');
     const it=t.closest('.pr-item');if(it&&t.dataset.f){const o=P[it.dataset.list].find(x=>x.id===it.dataset.id);if(!o)return;o[t.dataset.f]=t.type==='number'?Math.max(0,+t.value||0):t.value;
       const per=it.querySelector('.pr-per');if(per)per.textContent=it.dataset.list==='glass'?money((+o.price||0)/Math.max(1e-6,(+o.sw||12)*(+o.sh||12))*144)+'/sq ft':((+o.price||0)/Math.max(1e-6,(+o.yd||36)*36)*100).toFixed(2)+'¢/in';changed(false);}});
   R.addEventListener('change',e=>{const t=e.target;if(t.dataset.deffoil){S.pr.defFoil=t.dataset.deffoil;changed(false);}
-    if('bead'in t.dataset&&+t.value){S.pr.ozFt=+t.value;changed(true);}});
+    if('bead'in t.dataset&&+t.value){S.pr.ozFt=+t.value;changed(true);}
+    // (a photo of the glass, for the colour preview: made small, kept with the glass)
+    if(t.dataset.tex&&t.files&&t.files[0]){const g=S.pr.glass.find(x=>x.id===t.dataset.tex),f=t.files[0];if(!g)return;const url=URL.createObjectURL(f),im=new Image();
+      // (mirrored four ways into one tile, so the photo repeats across a big piece with no visible seams)
+      im.onload=()=>{const k=Math.min(1,400/Math.max(im.width,im.height)),w=Math.max(1,Math.round(im.width*k)),h=Math.max(1,Math.round(im.height*k)),c=document.createElement('canvas');c.width=2*w;c.height=2*h;
+        const x=c.getContext('2d');for(const[sx,sy]of[[1,1],[-1,1],[1,-1],[-1,-1]]){x.setTransform(sx,0,0,sy,sx<0?2*w:0,sy<0?2*h:0);x.drawImage(im,0,0,w,h);}URL.revokeObjectURL(url);g.tex=c.toDataURL('image/jpeg',0.85);texCache.delete(g.id);changed(true);};
+      im.onerror=()=>{URL.revokeObjectURL(url);$('note').textContent='That photo could not be opened. Try a JPG or PNG.';};im.src=url;}});
   R.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const P=S.pr;
     if(b.dataset.method){P.method=b.dataset.method;changed(true);return;}
+    if(b.dataset.untex){const g=P.glass.find(x=>x.id===b.dataset.untex);if(g){delete g.tex;texCache.delete(g.id);}changed(true);return;}
     if(b.dataset.add){const L=b.dataset.add,id=newId(L[0]);
       if(L==='glass'){const used=P.glass.length,cols=['#c0392b','#e67e22','#f1c40f','#27ae60','#2980b9','#8e44ad','#16a085','#7f8c8d'];P.glass.push({id,name:'Glass '+(used+1),color:cols[used%cols.length],sw:12,sh:12,price:18});S.prBrush={kind:'glass',id};}
       else if(L==='foil')P.foil.push({id,name:'Foil',yd:36,price:12.99});else P.extras.push({id,name:'',price:0,per:'panel',use:'both'});
@@ -5969,9 +6024,12 @@ function priceBar(){const B=$('priceBar'),P=S.pr,br=S.prBrush,list=br.kind==='fo
   if(P.method==='foil')h+=`<div class="seg" role="group" aria-label="What a click sets"><button data-kind="glass" aria-pressed="${br.kind==='glass'}">glass</button><button data-kind="foil" aria-pressed="${br.kind==='foil'}">foil</button></div>`;
   h+=`<div class="pb-chips" role="group" aria-label="${br.kind==='foil'?'Foil':'Glass'} to give">`+(list.length?list.map(x=>`<button data-brush="${x.id}" title="${escH(x.name||'')}" aria-pressed="${br.id===x.id}">${br.kind==='glass'?`<span class="sw" style="background:${escH(x.color||'#8fb3d9')}"></span>`:''}<span class="nm">${escH(x.name||'(no name)')}</span></button>`).join(''):'<span class="hint">'+(br.kind==='glass'?'Add your glass in the list on the left first.':'Add a foil on the left first.')+'</span>')+
     `<button data-brush="" aria-pressed="${br.id===null&&br.chose===true}" title="${br.kind==='glass'?'Take the glass off a piece':'Back to the usual foil'}">${br.kind==='glass'?'no glass':'usual foil'}</button></div>`;
+  h+=`<button id="prPreview" aria-pressed="${!!S.prPreview}" title="See the panel in its glass colours (or the glass photos you added)">Preview colours</button>`+(S.prPreview?`<button id="prPreviewSave">Save preview picture</button>`:'');
   h+=`<button id="prUndo"${S.prUndo&&S.prUndo.length?'':' disabled'} title="Undo the last pieces given a glass (Ctrl+Z)">Undo</button><label class="check pb-nums"><input type="checkbox" id="prNums"${P.nums?' checked':''}><span>Numbers</span></label>`;
   B.innerHTML=h;}
 $('priceBar').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='prUndo'){priceUndo();return;}
+  if(b.id==='prPreview'){S.prPreview=!S.prPreview;if(S.prPreview&&!S.layPlan&&Object.values(S.lyPhoto).some(v=>v&&v.sheet))S.layPlan=layoutPlan();priceBar();priceDraw();return;}
+  if(b.id==='prPreviewSave'){previewSave();return;}
   if(b.dataset.kind){S.prBrush={kind:b.dataset.kind,id:null,chose:b.dataset.kind==='foil'};priceBar();priceDraw();return;}
   if('brush' in b.dataset){S.prBrush.id=b.dataset.brush||null;S.prBrush.chose=true;priceBar();}});
 $('priceBar').addEventListener('change',e=>{if(e.target.id==='prNums'){S.pr.nums=e.target.checked;priceSaveSettings();priceDraw();}});
@@ -5982,12 +6040,19 @@ function placePriceLayer(){const L=$('priceLayer'),img=$('view');if(!S.priceOn||
   L.setAttribute('viewBox','0 0 '+img.naturalWidth+' '+img.naturalHeight);L.setAttribute('preserveAspectRatio','xMidYMid meet');}
 function piecePath(p){return p.loops.map(L=>'M'+L.map(q=>(q[0]*OUT_PPI).toFixed(1)+','+(q[1]*OUT_PPI).toFixed(1)).join('L')+'Z').join('');}
 function pieceFill(p){const P=S.pr;if(S.prBrush.kind==='foil'&&P.method==='foil'){const f=p.f&&P.foil.find(x=>x.id===p.f);return f?{fill:FOILCOL[P.foil.indexOf(f)%FOILCOL.length],cls:'pc foil'}:{fill:'transparent',cls:'pc'};}
-  const g=p.g&&P.glass.find(x=>x.id===p.g);return g?{fill:g.color||'#8fb3d9',cls:'pc'}:{fill:'url(#prStripe)',cls:'pc none'};}
+  const g=p.g&&P.glass.find(x=>x.id===p.g);
+  if(S.prPreview)return g?{fill:sheetTexFor(p)?`url(#ps_${p.n})`:g.tex?`url(#tx_${g.id})`:(g.color||'#8fb3d9'),cls:'pc pv'}:{fill:'#ecebe6',cls:'pc pv'};
+  return g?{fill:g.color||'#8fb3d9',cls:'pc'}:{fill:'url(#prStripe)',cls:'pc none'};}
+// (a glass photo is laid on the pieces at about 4 inches across, the way a sheet's texture looks in a panel)
+const TEX_IN=6,texCache=new Map();
 const FOILCOL=['#b8733380','#d4a01780','#4f7cac80','#2e9d5a80'];
 function priceDraw(){const L=$('priceLayer');if(!S.priceOn){return;}placePriceLayer();const M=S.prM;if(!M||!S.go){L.innerHTML='';return;}
-  const k=1/layerScale();let h=`<defs><pattern id="prStripe" width="${14*k}" height="${14*k}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="${14*k}" height="${14*k}" fill="rgba(255,255,255,.0)"/><rect width="${5*k}" height="${14*k}" fill="rgba(210,57,44,.28)"/></pattern></defs>`;
+  const k=1/layerScale();let h=`<defs><pattern id="prStripe" width="${14*k}" height="${14*k}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="${14*k}" height="${14*k}" fill="rgba(255,255,255,.0)"/><rect width="${5*k}" height="${14*k}" fill="rgba(210,57,44,.28)"/></pattern>`+
+    (S.prPreview?M.pieces.map(p=>{const t=sheetTexFor(p);if(!t)return'';const{q,ph}=t;
+      return`<pattern id="ps_${p.n}" patternUnits="userSpaceOnUse" width="${t.W}" height="${t.H}" patternTransform="scale(${OUT_PPI}) rotate(${(-q.a*180/Math.PI).toFixed(4)}) translate(${(-q.ox).toFixed(4)} ${(-q.oy).toFixed(4)})"><image href="${ph.sheet}" width="${t.W}" height="${t.H}" preserveAspectRatio="none"/></pattern>`;}).join(''):'')+
+    (S.prPreview?S.pr.glass.filter(g=>g.tex).map(g=>{const w=TEX_IN*OUT_PPI;return`<pattern id="tx_${g.id}" patternUnits="userSpaceOnUse" width="${w}" height="${w}"><image href="${g.tex}" width="${w}" height="${w}" preserveAspectRatio="xMidYMid slice"/></pattern>`;}).join(''):'')+`</defs>`;
   for(const p of M.pieces){const f=pieceFill(p);h+=`<path id="pc${p.n}" class="${f.cls}" d="${piecePath(p)}" fill="${f.fill}" fill-rule="evenodd"/>`;}
-  if(S.pr.nums){const fs=Math.max(9*k,Math.min(14*k,0.12*OUT_PPI));
+  if(S.pr.nums&&!S.prPreview){const fs=Math.max(9*k,Math.min(14*k,0.12*OUT_PPI));
     for(const p of M.pieces){const r=Math.sqrt(p.white)*OUT_PPI;h+=`<text class="pc-num" x="${p.ip[0].toFixed(1)}" y="${(p.ip[1]+fs*0.35).toFixed(1)}" style="font-size:${Math.min(fs,r*0.6).toFixed(1)}px;stroke-width:${3*k}px">${p.n}</text>`;}}
   L.innerHTML=h;}
 {let paint=null;const L=$('priceLayer');
@@ -6003,6 +6068,18 @@ function priceDraw(){const L=$('priceLayer');if(!S.priceOn){return;}placePriceLa
   L.addEventListener('pointerup',end);L.addEventListener('pointercancel',end);}
 function priceTip(p){const g=p.g&&S.pr.glass.find(x=>x.id===p.g);return'Piece '+p.n+': '+(g?g.name:'no glass yet')+', '+num(p.area,2)+' sq in, '+num(p.perim,1)+' in round the edge';}
 
+// (the preview as a picture: each piece in its glass, the lead lines over it)
+async function previewSave(){const M=S.prM;if(!M)return;const img=new Image();img.src=M.url;await img.decode();
+  const sc=Math.min(1,3000/Math.max(img.naturalWidth,img.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*sc);c.height=Math.round(img.naturalHeight*sc);const g=c.getContext('2d');
+  g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.setTransform(sc,0,0,sc,0,0);
+  const pats=new Map();for(const gl of S.pr.glass)if(gl.tex){const t=new Image();t.src=gl.tex;await t.decode();const p=g.createPattern(t,'repeat'),s=TEX_IN*OUT_PPI/Math.max(t.width,t.height);p.setTransform(new DOMMatrix([s,0,0,s,0,0]));pats.set(gl.id,p);}
+  const sheets=new Map();
+  for(const p of M.pieces){const gl=p.g&&S.pr.glass.find(x=>x.id===p.g),path=new Path2D(piecePath(p)),t=sheetTexFor(p);
+    if(t){let im=sheets.get(t.ph.sheet);if(!im){im=new Image();im.src=t.ph.sheet;await im.decode();sheets.set(t.ph.sheet,im);}
+      g.save();g.clip(path,'evenodd');g.scale(OUT_PPI,OUT_PPI);g.rotate(-t.q.a);g.translate(-t.q.ox,-t.q.oy);g.drawImage(im,0,0,t.W,t.H);g.restore();continue;}
+    g.fillStyle=gl?(pats.get(gl.id)||gl.color||'#8fb3d9'):'#ecebe6';g.fill(path,'evenodd');}
+  g.globalCompositeOperation='multiply';g.drawImage(img,0,0);g.globalCompositeOperation='source-over';
+  const name=S.name+'-preview.png',tgt=saveTarget('png',name),bl=await new Promise(r=>c.toBlob(r,'image/png'));await save(bl,'png',tgt,name);}
 // (the panel beside the picture: the price, what it is made of, and the lists)
 function priceRenderPanel(){const E=$('pricePanel');if(!S.priceOn)return;const M=S.prM,C=priceCalc();if(!M||!C)return;const P=S.pr;
   const inSq=M.panelArea,wIn=(M.GW-2)/M.ppi-2*MARGIN_IN,hIn=(M.GH-2)/M.ppi-2*MARGIN_IN;
@@ -6100,7 +6177,7 @@ async function priceSheet(){const M=S.prM,C=priceCalc(),P=S.pr;if(!M||!C)return 
 // strip into blocks, and a block holding more than one piece is broken across once more; every piece then sits on
 // its own small piece of glass. Big pieces go first; small ones fill the room left beside them. Pieces of glass
 // with a grain keep the direction they have in the pattern; the others are turned to sit flat in their strip.
-S.layoutOn=false;S.tab='pattern';S.layRun=0;
+S.layoutOn=false;S.tab='pattern';S.layRun=0;S.lyPhoto={};S.lyManual={};S.lyEdit=null;const FLAW_PPI=10,SHEET_PPI=50;
 if(!('layGap'in S.pr))S.pr.layGap=0.25;if(!('layEdge'in S.pr))S.pr.layEdge=0.25;
 function setTab(t){if(t!=='pattern'&&t!=='price'&&t!=='layout')t='pattern';S.tab=t;const app=document.querySelector('.app');
   if(t==='price')setPriceTab(true);else if(S.priceOn)setPriceTab(false);
@@ -6173,8 +6250,11 @@ function pairUp(bases,grain,gap){const n=bases.length,info=bases.map(b=>{const a
 function layoutPlan(){const M=S.prM,P=S.pr;if(!M)return null;const gap=Math.max(0,+P.layGap||0),roughEdge=Math.max(0,+P.layEdge||0);
   const out={glasses:[],untagged:0,tooBig:[]};
   for(const g of P.glass){const ps=M.pieces.filter(p=>p.g===g.id);if(!ps.length)continue;const W=+g.sw||12,H=+g.sh||12,mode=g.lay||'tight',edge=g.rough?roughEdge:0;   // (clean, straight sheet edges: pieces may sit right on them)
-    const bases=ps.map(pieceBase);let sheets,tooBig;
-    if(mode==='tight'){const r=nestSheets(bases,W,H,gap,edge,g.grain);sheets=r.sheets.map((sh,i)=>({g,W,H,n:i+1,mode,pieces:sh.pieces,cuts:[],left:sh.left}));tooBig=r.tooBig;}
+    const bases=ps.map(pieceBase);let sheets,tooBig;const ph=S.lyPhoto[g.id]&&S.lyPhoto[g.id].sheet?S.lyPhoto[g.id]:null;
+    if(mode==='tight'||ph){let ex=null;
+      if(ph){const man=S.lyManual[g.id]||{},fixed=[];for(const b of bases){const m=man[b.p.n];if(m)fixed.push({b,a:m.a,ox:m.ox,oy:m.oy});}
+        ex={fixed,flaw:ph.flaw?(x,y)=>{const i=Math.floor(y*FLAW_PPI)*ph.fw+Math.floor(x*FLAW_PPI);return ph.flaw[i]===1;}:null};}
+      const r=nestSheets(bases,W,H,gap,edge,g.grain,ex);sheets=r.sheets.map((sh,i)=>({g,W,H,n:i+1,mode:'tight',photo:i===0&&!!ph,pieces:sh.pieces,cuts:[],left:sh.left}));tooBig=r.tooBig;}
     else{
       const groups=mode==='pairs'?pairUp(bases,g.grain,gap):bases.map(b=>({parts:[b],splits:[]}));
       const uw=W-2*edge,uh=H-2*edge,fitsAny=o=>(o.w<=uw+1e-9&&o.h<=uh+1e-9)||(!g.grain&&o.h<=uw+1e-9&&o.w<=uh+1e-9);
@@ -6284,15 +6364,15 @@ function layoutCuts(s,W,H,gap,edge){const c=[];
 // (several orders are tried, the first three set (biggest by area, by length, by width), then shuffled ones for as long
 // as there is time; kept: the one with fewest sheets and, of those, the least glass on the last sheet. The shapes of
 // each piece at each turn are worked out once and shared by every try.)
-function nestSheets(bases,W,H,gap,edge,grain){let best=null;const cache=new Map(),t0=performance.now();let seed=1;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
+function nestSheets(bases,W,H,gap,edge,grain,ex){let best=null;const fixedSet=new Set(ex&&ex.fixed?ex.fixed.map(f=>f.b):[]);bases=bases.filter(b=>!fixedSet.has(b));const cache=new Map(),t0=performance.now();let seed=1;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
   const bw=b=>{const A=bbox(b.loops[b.outer]);return A;};
   const orders=[a=>a.slice().sort((a,b)=>b.p.white-a.p.white),a=>a.slice().sort((a,b)=>{const A=bw(a),B=bw(b);return Math.max(B.w,B.h)-Math.max(A.w,A.h);}),a=>a.slice().sort((a,b)=>{const A=bw(a),B=bw(b);return Math.min(B.w,B.h)-Math.min(A.w,A.h);})];
-  for(let k=0;;k++){if(k>=3&&performance.now()-t0>2500)break;if(k>=60)break;
+  for(let k=0;;k++){if(k>=3&&performance.now()-t0>(ex?600:2500))break;if(k>=60)break;
     const order=k<3?orders[k](bases):bases.map(b=>({b,k:b.p.white*(0.55+0.9*rnd())})).sort((x,y)=>y.k-x.k).map(x=>x.b);
-    const r=nestOnce(order,W,H,gap,edge,grain,cache),last=r.sheets[r.sheets.length-1];
+    const r=nestOnce(order,W,H,gap,edge,grain,cache,ex),last=r.sheets[r.sheets.length-1];
     const sc=r.tooBig.length*1e9+r.sheets.length*1e6+(last?last.pieces.reduce((t,q)=>t+q.p.white,0)*100+last.maxY:0);if(!best||sc<best.sc)best={sc,r};}
   return best.r;}
-function nestOnce(order,W,H,gap,edge,grain,cache){const res=16,GW=Math.floor(W*res),GH=Math.floor(H*res),gc=Math.ceil(gap*res),ec=Math.ceil(edge*res),sheets=[],tooBig=[];
+function nestOnce(order,W,H,gap,edge,grain,cache,ex){const res=16,GW=Math.floor(W*res),GH=Math.floor(H*res),gc=Math.ceil(gap*res),ec=Math.ceil(edge*res),sheets=[],tooBig=[];
   const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
   const mask=(loops,bb,grow)=>{const pad=grow+2,w=Math.ceil(bb.w*res)+2*pad,h=Math.ceil(bb.h*res)+2*pad;cv.width=w;cv.height=h;cx.clearRect(0,0,w,h);cx.fillStyle=cx.strokeStyle='#000';
     cx.lineJoin='round';cx.lineWidth=1+2*grow;const path=new Path2D();for(const L of loops){L.forEach(([x,y],i)=>{const X=(x-bb.x0)*res+pad,Y=(y-bb.y0)*res+pad;i?path.lineTo(X,Y):path.moveTo(X,Y);});path.closePath();}
@@ -6301,7 +6381,15 @@ function nestOnce(order,W,H,gap,edge,grain,cache){const res=16,GW=Math.floor(W*r
     return{w,h,pad,rows};};
   const turns=b=>{if(grain)return[0,Math.PI];const f=flatTurn(b.loops[b.outer]);const t=[];for(let k=0;k<16;k++)t.push(f+k*Math.PI/8);return t;};
   const newSheet=()=>{const occ=new Uint8Array(GW*GH);for(let y=0;y<GH;y++)for(let x=0;x<GW;x++)if(x<ec||y<ec||x>=GW-ec||y>=GH-ec)occ[y*GW+x]=1;
-    const pre=new Int32Array(GH*(GW+1));const s={occ,pre,pieces:[],maxY:0};for(let y=0;y<GH;y++)rowPre(s,y);sheets.push(s);return s;};
+    // (the sheet in your photo, the first one: its flaws are no-go, and pieces you placed yourself are there first)
+    if(ex&&!sheets.length&&ex.flaw)for(let y=0;y<GH;y++)for(let x=0;x<GW;x++)if(ex.flaw((x+0.5)/res,(y+0.5)/res))occ[y*GW+x]=1;
+    const pre=new Int32Array(GH*(GW+1));const s={occ,pre,pieces:[],maxY:0};for(let y=0;y<GH;y++)rowPre(s,y);
+    if(ex&&!sheets.length&&ex.fixed)for(const f of ex.fixed){const loops=f.b.loops.map(L=>rotPts(L,f.a)),bb=bbox(loops[f.b.outer]),big=mask(loops,bb,gc),mv=([x,y])=>[x+f.ox,y+f.oy];
+      s.pieces.push({p:f.b.p,loops:loops.map(L=>L.map(mv)),lab:mv(rotPts([f.b.lab],f.a)[0]),a:f.a,ox:f.ox,oy:f.oy,fixed:true});
+      const BX=Math.round((bb.x0+f.ox)*res)-big.pad,BY=Math.round((bb.y0+f.oy)*res)-big.pad;
+      for(let r=0;r<big.rows.length;r++){const yy=BY+r;if(yy<0||yy>=GH)continue;for(const[a,c]of big.rows[r])for(let x=Math.max(0,BX+a);x<=Math.min(GW-1,BX+c);x++)occ[yy*GW+x]=1;rowPre(s,yy);}
+      s.maxY=Math.max(s.maxY,bb.y1+f.oy);}
+    sheets.push(s);return s;};
   const rowPre=(s,y)=>{const o=y*(GW+1);s.pre[o]=0;for(let x=0;x<GW;x++)s.pre[o+x+1]=s.pre[o+x]+s.occ[y*GW+x];};
   // (how much of the band just round a piece's spaced-out shape is already taken: 0 in open glass, 1 boxed in)
   const touch=(s,m,X,Y)=>{let n=0,t=0;for(let r=0;r<m.rows.length;r++){const yy=Y+r;for(const[a,b]of m.rows[r]){t+=b-a+1;if(yy<0||yy>=GH){n+=b-a+1;continue;}const o=yy*(GW+1),xa=Math.max(0,X+a),xb=Math.min(GW-1,X+b);
@@ -6321,11 +6409,12 @@ function nestOnce(order,W,H,gap,edge,grain,cache){const res=16,GW=Math.floor(W*r
     if(!placed){const bb=bbox(b.loops[b.outer]);tooBig.push({p:b.p,w:Math.min(bb.w,bb.h),h:Math.max(bb.w,bb.h)});continue;}
     // (the piece's outline where it now sits, in inches; and the spaced-out shape marked taken on the grid)
     const{s,o,X,Y}=placed,ox=(X+o.m.pad)/res-o.bb.x0,oy=(Y+o.m.pad)/res-o.bb.y0,mv=([x,y])=>[x+ox,y+oy];
-    s.pieces.push({p:b.p,loops:o.loops.map(L=>L.map(mv)),lab:mv(rotPts([b.lab],o.a)[0])});
+    s.pieces.push({p:b.p,loops:o.loops.map(L=>L.map(mv)),lab:mv(rotPts([b.lab],o.a)[0]),a:o.a,ox,oy});
     const BX=X-(o.big.pad-o.m.pad),BY=Y-(o.big.pad-o.m.pad);
     for(let r=0;r<o.big.rows.length;r++){const yy=BY+r;if(yy<0||yy>=GH)continue;for(const[a,c]of o.big.rows[r])for(let x=Math.max(0,BX+a);x<=Math.min(GW-1,BX+c);x++)s.occ[yy*GW+x]=1;rowPre(s,yy);}
     s.maxY=Math.max(s.maxY,oy+o.bb.y1);}
   for(const s of sheets){const left=H-s.maxY-edge;s.left=left>0.5?{w:W,h:left,side:'bottom'}:null;}
+  if(ex&&!sheets.length&&ex.fixed&&ex.fixed.length)newSheet();
   return{sheets:sheets.filter(s=>s.pieces.length),tooBig};}
 
 // ---- showing it ----
@@ -6360,7 +6449,7 @@ function sheetSVG(s,opt){opt=opt||{};const g=s.g,pad=0.15;
   return h+'</svg>';}
 function layoutRender(){const V=$('layoutView');if(!S.layoutOn||!S.prM)return;const P=S.pr;
   // (worked out again only when something it depends on changed)
-  const key=JSON.stringify([S.prM.url,P.layGap,P.layEdge,P.glass.map(g=>[g.id,g.sw,g.sh,g.grain,g.rough,g.lay,g.color,g.name]),S.prM.pieces.map(p=>p.g)]);
+  const key=JSON.stringify([S.prM.url,P.layGap,P.layEdge,S.lyRev||0,P.glass.map(g=>[g.id,g.sw,g.sh,g.grain,g.rough,g.lay,g.color,g.name]),S.prM.pieces.map(p=>p.g)]);
   if(S.layKey!==key||!S.layPlan){if(!V.querySelector('.ly-working'))V.insertAdjacentHTML('afterbegin','<p class="pp-wait ly-working">Laying the pieces out…</p>');
     const run=++S.layRun;setTimeout(()=>{if(run!==S.layRun)return;S.layPlan=layoutPlan();S.layKey=key;layoutRender();},30);return;}
   const L=S.layPlan;
@@ -6371,13 +6460,14 @@ function layoutRender(){const V=$('layoutView');if(!S.layoutOn||!S.prM)return;co
   for(const t of L.tooBig)h+=`<p class="pp-warn">Piece ${t.p.n} (${num(t.w,2)} × ${num(t.h,2)} in) does not fit on a ${fit2(+t.g.sw||12)} × ${fit2(+t.g.sh||12)} in sheet of ${escH(t.g.name)} with the spacing set.</p>`;
   if(!nSheets&&!L.tooBig.length)h+=`<p class="pp-wait">${P.glass.length?'Give the pieces their glass on the Price tab, and they are laid out here on that glass’s sheets.':'Add your glass on the Price tab (name, sheet size, price), give the pieces their glass there, and they are laid out here.'}</p>`;
   h+=`<p class="hint ly-key"><span class="ly-k k1"></span>break first, across the sheet <span class="ly-k k2"></span>then down each strip <span class="ly-k k3"></span>then across a block <span class="ly-k k4"></span>then the straight score between two paired pieces. Each piece then sits on its own piece of glass to cut it from. On sheets laid out tighter, score round each piece where it sits.</p>`;
-  for(const G of L.glasses){h+=`<h3 class="ly-glass"><span class="sw" style="background:${escH(G.g.color)}"></span>${escH(G.g.name)} <span>${fit2(+G.g.sw||12)} × ${fit2(+G.g.sh||12)} in sheets${G.g.grain?', grain kept':''}, ${({strips:'in strips',pairs:'in strips, pieces paired',tight:'fitted by shape'})[G.g.lay||'tight']}</span></h3><div class="ly-grid">`;
+  for(const G of L.glasses){h+=`<h3 class="ly-glass"><span class="sw" style="background:${escH(G.g.color)}"></span>${escH(G.g.name)} <span>${fit2(+G.g.sw||12)} × ${fit2(+G.g.sh||12)} in sheets${G.g.grain?', grain kept':''}, ${G.sheets[0]&&G.sheets[0].photo?'fitted on your sheet photo':({strips:'in strips',pairs:'in strips, pieces paired',tight:'fitted by shape'})[G.g.lay||'tight']}</span><button class="ly-photo" data-photo="${G.g.id}">${S.lyPhoto[G.g.id]&&S.lyPhoto[G.g.id].sheet?'Your sheet photo…':'Lay out on a photo of my sheet…'}</button></h3><div class="ly-grid">`;
     for(const s of G.sheets){const pct=s.area/(s.W*s.H)*100;
       h+=`<figure class="ly-card">${sheetSVG(s)}<figcaption><div><b>Sheet ${s.n} of ${G.sheets.length}</b> · ${s.pieces.length} piece${s.pieces.length>1?'s':''} · pieces cover ${Math.round(pct)}% of the sheet</div>`+
         (s.mode==='tight'?`<span>Score round each piece where it sits; no straight breaks across.</span>`:s.fills?`<span>${s.fills} smaller piece${s.fills>1?'s sit':' sits'} in the room beside bigger ones (no break line through ${s.fills>1?'them':'it'}): score round ${s.fills>1?'those':'it'} once its block is broken off.</span>`:'')+(s.left?`<span>A ${fit2(s.left.w)} × ${fit2(s.left.h)} in strip along the ${s.left.side} is left over.</span>`:'')+
         `<span class="ly-one"><button data-png="${G.g.id}:${s.n}">Picture</button><button data-dxf1="${G.g.id}:${s.n}">DXF</button><button data-print1="${G.g.id}:${s.n}">Full-size print</button></span></figcaption></figure>`;}
     h+='</div>';}
-  V.innerHTML=h;}
+  if(S.lyEdit)h=lyEditorHTML()+h;
+  V.innerHTML=h;if(S.lyEdit)lyEditorWire();}
 function lySheet(key){const[id,n]=key.split(':');const G=S.layPlan&&S.layPlan.glasses.find(G=>G.g.id===id);return G&&G.sheets[+n-1];}
 const lyName=(s,ext)=>(S.name.replace(/-\d.*$/,'')||S.name)+'-'+(s.g.name||'glass').replace(/[^\w.-]+/g,'-').replace(/^-|-$/g,'').slice(0,40)+'-sheet'+s.n+'.'+ext;
 const lyAll=()=>S.layPlan?S.layPlan.glasses.flatMap(G=>G.sheets):[];
@@ -6424,7 +6514,8 @@ async function sheetPrint(list){const lists=[];for(const s of list){const G=S.la
     const r=await printPages({big:sheetCanvas(s,PRINT.ppi,true),Wi:s.W,Hi:s.H,title:(S.name.replace(/-\d.*$/,'')||S.name)+': '+s.g.name+', sheet '+s.n+' of '+G.sheets.length,what:'Sheet',tag:'S'+(lyAll().indexOf(s)+1)});
     if(!r)return null;lists.push(r.pages);}
   return pdfBytes(joinPages(lists));}
-$('layoutView').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||!S.layPlan)return;const note=$('note'),base=S.name.replace(/-\d.*$/,'')||S.name;
+$('layoutView').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||!S.layPlan)return;
+  if(b.dataset.photo){S.lyEdit={gid:b.dataset.photo,step:S.lyPhoto[b.dataset.photo]&&S.lyPhoto[b.dataset.photo].sheet?'sheet':'load'};layoutRender();$('layoutView').scrollTop=0;return;}const note=$('note'),base=S.name.replace(/-\d.*$/,'')||S.name;
   try{
     if(b.id==='lyPics'){const name=base+'-sheets.pdf',tgt=saveTarget('pdf',name);await save(new Blob([sheetPicturesPDF(lyAll())],{type:'application/pdf'}),'pdf',tgt,name);}
     else if(b.id==='lyPrint'){const name=base+'-sheets-full-size-letter.pdf',tgt=saveTarget('pdf',name);note.textContent='Laying the sheets out on letter pages…';const bytes=await sheetPrint(lyAll());
@@ -6434,6 +6525,98 @@ $('layoutView').addEventListener('click',async e=>{const b=e.target.closest('but
     else if(b.dataset.dxf1){const s=lySheet(b.dataset.dxf1);if(!s)return;const name=lyName(s,'dxf'),tgt=saveTarget('dxf',name);await save(sheetDXF(s),'dxf',tgt,name);note.textContent+=' The sheet edge is on its own layer, SHEET.';}
     else if(b.dataset.print1){const s=lySheet(b.dataset.print1);if(!s)return;const name=lyName(s,'pdf').replace(/\.pdf$/,'-full-size-letter.pdf'),tgt=saveTarget('pdf',name);const bytes=await sheetPrint([s]);if(!bytes)return;await save(new Blob([bytes],{type:'application/pdf'}),'pdf',tgt,name);note.textContent+=' Print at Actual size / 100%.';}
   }catch(err){note.textContent='Could not save that: '+(err&&err.message||err);}});
+
+// ---- laying out on a photo of your own sheet ----
+// Take a photo of the sheet you are about to cut, from above. Drag four dots onto its corners and it is
+// straightened to the sheet's real size. Paint over any flaw (a bubble, a chip, a streak you don't want) and
+// pieces keep off it. Drag any piece to the part of the glass you want it cut from (say, a streak running down
+// a fin), turn it, and the rest are fitted round it. The colour preview then shows each piece in the very bit of
+// glass it will be cut from.
+function lyEditorHTML(){const E=S.lyEdit,g=S.pr.glass.find(x=>x.id===E.gid);if(!g){S.lyEdit=null;return'';}const ph=S.lyPhoto[g.id],W=+g.sw||12,H=+g.sh||12;
+  let h=`<section class="ly-ed" aria-label="Sheet photo for ${escH(g.name)}"><div class="ly-ed-top"><h3>${escH(g.name)}: your ${fit2(W)} × ${fit2(H)} in sheet</h3><button data-ed="close">Done</button></div>`;
+  if(E.step==='load'||!ph||!ph.src){h+=`<p>Take a photo of the sheet from straight above, on a plain table, with all four corners in view. Then open it here.</p>
+      <label class="primary-like"><input type="file" accept="image/*" data-ed="file" hidden>Open the photo</label>`;}
+  else if(E.step==='corners'){h+=`<p>Drag the four dots onto the sheet’s corners: <b>1</b> top-left, <b>2</b> top-right, <b>3</b> bottom-right, <b>4</b> bottom-left (as the sheet sits, ${fit2(W)} in across, ${fit2(H)} in down).</p>
+      <svg class="ly-ed-svg" id="lyCorners" viewBox="0 0 ${ph.iw} ${ph.ih}"><image href="${ph.src}" width="${ph.iw}" height="${ph.ih}"/><polygon points="${ph.corners.map(c=>c.join(',')).join(' ')}" class="ly-quad"/>`+
+      ph.corners.map((c,i)=>`<g class="ly-dot" data-i="${i}" transform="translate(${c[0]},${c[1]})"><circle r="${Math.max(ph.iw,ph.ih)/60}"/><text y="${Math.max(ph.iw,ph.ih)/140}" style="font-size:${Math.max(ph.iw,ph.ih)/45}px">${i+1}</text></g>`).join('')+`</svg>
+      <div class="ly-ed-acts"><button class="primary" data-ed="straighten">Straighten the sheet</button><label><input type="file" accept="image/*" data-ed="file" hidden><span class="linkish">Use another photo</span></label></div>`;}
+  else{const sh=S.layPlan&&S.layPlan.glasses.find(G=>G.g.id===g.id),s1=sh&&sh.sheets[0]&&sh.sheets[0].photo?sh.sheets[0]:null,man=S.lyManual[g.id]||{};
+    h+=`<p>${E.flaw?'Paint over any flaw to keep pieces off it. ':'Drag a piece to where you want it cut from; it stays there and the rest fit round it. '}Click a piece, then <b>Turn</b> to turn it${g.grain?' half round (grain kept)':''}.</p>
+      <div class="ly-ed-acts"><button data-ed="flaw" aria-pressed="${!!E.flaw}">Mark flaws</button><button data-ed="clearflaw">Clear flaws</button><button data-ed="turn"${E.sel?'':' disabled'}>Turn</button><button data-ed="free"${E.sel&&man[E.sel]?'':' disabled'}>Let it move again</button><button data-ed="freeall"${Object.keys(man).length?'':' disabled'}>Let them all move</button><button data-ed="corners">Move the corners</button><button data-ed="remove">Stop using this photo</button></div>
+      <svg class="ly-ed-svg sheet" id="lySheetEd" viewBox="0 0 ${W} ${H}"><image href="${ph.sheet}" width="${W}" height="${H}" preserveAspectRatio="none"/>`+
+      (ph.flawURL?`<image href="${ph.flawURL}" width="${W}" height="${H}" preserveAspectRatio="none" class="ly-flawimg"/>`:'')+
+      (s1?s1.pieces.map(q=>`<g class="ly-epc${E.sel===q.p.n?' sel':''}${man[q.p.n]?' fixed':''}" data-n="${q.p.n}"><path d="${q.loops.map(L=>'M'+L.map(([x,y])=>x.toFixed(3)+','+y.toFixed(3)).join('L')+'Z').join('')}" fill-rule="evenodd"/><text x="${q.lab[0].toFixed(3)}" y="${(q.lab[1]+0.08).toFixed(3)}">${q.p.n}</text></g>`).join(''):'')+`</svg>
+      <p class="hint">Pieces with a solid outline are where you put them; the dashed ones are fitted round them. ${sh&&sh.sheets.length>1?(sh.sheets.length-1)+' more sheet'+(sh.sheets.length>2?'s':'')+' of this glass below.':''}</p>`;}
+  return h+'</section>';}
+function lyBump(){S.lyRev=(S.lyRev||0)+1;}
+function homography(src,dst){// (the 3x3 map taking four points src to four points dst, solved as 8 equations)
+  const A=[],B=[];for(let i=0;i<4;i++){const[x,y]=src[i],[u,v]=dst[i];A.push([x,y,1,0,0,0,-u*x,-u*y]);B.push(u);A.push([0,0,0,x,y,1,-v*x,-v*y]);B.push(v);}
+  const n=8;for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;[A[c],A[p]]=[A[p],A[c]];[B[c],B[p]]=[B[p],B[c]];
+    for(let r=0;r<n;r++){if(r===c)continue;const f=A[r][c]/A[c][c];for(let k=c;k<n;k++)A[r][k]-=f*A[c][k];B[r]-=f*B[c];}}
+  const h=B.map((b,i)=>b/A[i][i]);return[...h,1];}
+async function lyStraighten(g){const ph=S.lyPhoto[g.id],W=+g.sw||12,H=+g.sh||12,img=new Image();img.src=ph.src;await img.decode();
+  const c0=document.createElement('canvas');c0.width=ph.iw;c0.height=ph.ih;const x0=c0.getContext('2d');x0.drawImage(img,0,0);const sd=x0.getImageData(0,0,ph.iw,ph.ih).data;
+  const ow=Math.round(W*SHEET_PPI),oh=Math.round(H*SHEET_PPI),Hm=homography([[0,0],[ow,0],[ow,oh],[0,oh]],ph.corners),c=document.createElement('canvas');c.width=ow;c.height=oh;const cx=c.getContext('2d'),od=cx.createImageData(ow,oh);
+  for(let y=0;y<oh;y++)for(let x=0;x<ow;x++){const X=x+0.5,Y=y+0.5,w=Hm[6]*X+Hm[7]*Y+1,u=(Hm[0]*X+Hm[1]*Y+Hm[2])/w-0.5,v=(Hm[3]*X+Hm[4]*Y+Hm[5])/w-0.5;
+    const u0=Math.max(0,Math.min(ph.iw-2,Math.floor(u))),v0=Math.max(0,Math.min(ph.ih-2,Math.floor(v))),fu=Math.max(0,Math.min(1,u-u0)),fv=Math.max(0,Math.min(1,v-v0)),o=4*(y*ow+x);
+    for(let k=0;k<3;k++){const a=sd[4*(v0*ph.iw+u0)+k],b=sd[4*(v0*ph.iw+u0+1)+k],cc=sd[4*((v0+1)*ph.iw+u0)+k],d=sd[4*((v0+1)*ph.iw+u0+1)+k];od.data[o+k]=(a*(1-fu)+b*fu)*(1-fv)+(cc*(1-fu)+d*fu)*fv;}od.data[o+3]=255;}
+  cx.putImageData(od,0,0);ph.sheet=c.toDataURL('image/jpeg',0.88);ph.W=W;ph.H=H;
+  if(!ph.flaw||ph.fw!==Math.ceil(W*FLAW_PPI)){ph.fw=Math.ceil(W*FLAW_PPI);ph.fh=Math.ceil(H*FLAW_PPI);ph.flaw=new Uint8Array(ph.fw*ph.fh);ph.flawURL=null;}
+  texSheet.delete(g.id);lyBump();}
+function lyFlawURL(ph){const c=document.createElement('canvas');c.width=ph.fw;c.height=ph.fh;const x=c.getContext('2d'),d=x.createImageData(ph.fw,ph.fh);let any=false;
+  for(let i=0;i<ph.flaw.length;i++)if(ph.flaw[i]){any=true;d.data[4*i]=220;d.data[4*i+1]=40;d.data[4*i+2]=40;d.data[4*i+3]=150;}x.putImageData(d,0,0);ph.flawURL=any?c.toDataURL():null;}
+function lyEditorWire(){const E=S.lyEdit,g=S.pr.glass.find(x=>x.id===E.gid),ph=S.lyPhoto[E.gid];
+  const V=$('layoutView'),fileIn=V.querySelector('input[data-ed="file"]');
+  if(fileIn)fileIn.addEventListener('change',()=>{const f=fileIn.files&&fileIn.files[0];if(!f)return;const url=URL.createObjectURL(f),im=new Image();
+    im.onload=()=>{const k=Math.min(1,2000/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(url);
+      const iw=c.width,ih=c.height;S.lyPhoto[g.id]={src:c.toDataURL('image/jpeg',0.9),iw,ih,corners:[[iw*0.1,ih*0.1],[iw*0.9,ih*0.1],[iw*0.9,ih*0.9],[iw*0.1,ih*0.9]]};E.step='corners';layoutRender();};
+    im.onerror=()=>{URL.revokeObjectURL(url);$('note').textContent='That photo could not be opened. Try a JPG or PNG.';};im.src=url;});
+  const svgPt=(svg,e)=>{const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;return p.matrixTransform(svg.getScreenCTM().inverse());};
+  const cs=$('lyCorners');if(cs){let drag=null;cs.addEventListener('pointerdown',e=>{const d=e.target.closest('.ly-dot');if(!d)return;drag=+d.dataset.i;cs.setPointerCapture(e.pointerId);e.preventDefault();});
+    cs.addEventListener('pointermove',e=>{if(drag==null)return;const q=svgPt(cs,e);ph.corners[drag]=[Math.max(0,Math.min(ph.iw,q.x)),Math.max(0,Math.min(ph.ih,q.y))];
+      cs.querySelector(`.ly-dot[data-i="${drag}"]`).setAttribute('transform',`translate(${ph.corners[drag][0]},${ph.corners[drag][1]})`);cs.querySelector('.ly-quad').setAttribute('points',ph.corners.map(c=>c.join(',')).join(' '));});
+    const end=()=>{drag=null;};cs.addEventListener('pointerup',end);cs.addEventListener('pointercancel',end);}
+  const es=$('lySheetEd');if(es){let drag=null,paint=false;const W=+g.sw||12,H=+g.sh||12;
+    const dab=q=>{const r=0.3*FLAW_PPI,cx=q.x*FLAW_PPI,cy=q.y*FLAW_PPI;for(let y=Math.max(0,Math.floor(cy-r));y<Math.min(ph.fh,Math.ceil(cy+r));y++)for(let x=Math.max(0,Math.floor(cx-r));x<Math.min(ph.fw,Math.ceil(cx+r));x++)if((x+0.5-cx)**2+(y+0.5-cy)**2<=r*r)ph.flaw[y*ph.fw+x]=1;
+      const c=document.createElementNS('http://www.w3.org/2000/svg','circle');c.setAttribute('cx',q.x);c.setAttribute('cy',q.y);c.setAttribute('r',0.3);c.setAttribute('class','ly-dab');es.appendChild(c);};
+    es.addEventListener('pointerdown',e=>{const q=svgPt(es,e);es.setPointerCapture(e.pointerId);e.preventDefault();
+      if(E.flaw){paint=true;dab(q);return;}
+      const gp=e.target.closest('.ly-epc');if(!gp){E.sel=null;layoutRender();return;}
+      const n=+gp.dataset.n,G=S.layPlan.glasses.find(G=>G.g.id===g.id),pc=G.sheets[0].pieces.find(x=>x.p.n===n);E.sel=n;drag={n,gp,q0:q,pc,dx:0,dy:0};gp.classList.add('sel');});
+    es.addEventListener('pointermove',e=>{const q=svgPt(es,e);if(paint){dab(q);return;}if(!drag)return;drag.dx=q.x-drag.q0.x;drag.dy=q.y-drag.q0.y;drag.gp.setAttribute('transform',`translate(${drag.dx},${drag.dy})`);});
+    const end=()=>{if(paint){paint=false;lyFlawURL(ph);lyBump();layoutRender();return;}if(!drag)return;const d=drag;drag=null;
+      if(Math.hypot(d.dx,d.dy)<0.02){layoutRender();return;}
+      // (kept where it was dropped, as long as it stays on the sheet)
+      const bb=bbox(d.pc.loops.flat());const dx=Math.max(-bb.x0,Math.min(W-bb.x1,d.dx)),dy=Math.max(-bb.y0,Math.min(H-bb.y1,d.dy));
+      (S.lyManual[g.id]=S.lyManual[g.id]||{})[d.n]={a:d.pc.a||0,ox:(d.pc.ox||0)+dx,oy:(d.pc.oy||0)+dy};lyBump();layoutRender();};
+    es.addEventListener('pointerup',end);es.addEventListener('pointercancel',end);}
+  V.querySelectorAll('[data-ed]').forEach(b=>{if(b.tagName!=='BUTTON')return;b.addEventListener('click',async()=>{const k=b.dataset.ed,man=S.lyManual[g.id]=S.lyManual[g.id]||{};
+    if(k==='close'){S.lyEdit=null;layoutRender();return;}
+    if(k==='straighten'){b.disabled=true;b.textContent='Straightening…';await new Promise(r=>setTimeout(r,20));await lyStraighten(g);E.step='sheet';layoutRender();return;}
+    if(k==='corners'){E.step='corners';layoutRender();return;}
+    if(k==='flaw'){E.flaw=!E.flaw;layoutRender();return;}
+    if(k==='clearflaw'){if(ph.flaw)ph.flaw.fill(0);ph.flawURL=null;lyBump();layoutRender();return;}
+    if(k==='remove'){delete S.lyPhoto[g.id];delete S.lyManual[g.id];texSheet.delete(g.id);S.lyEdit=null;lyBump();layoutRender();return;}
+    if(k==='freeall'){S.lyManual[g.id]={};lyBump();layoutRender();return;}
+    if(k==='free'&&E.sel){delete man[E.sel];lyBump();layoutRender();return;}
+    if(k==='turn'&&E.sel){const G=S.layPlan.glasses.find(G=>G.g.id===g.id),pc=G&&G.sheets[0].pieces.find(x=>x.p.n===E.sel);if(!pc)return;
+      // (turned about its own middle, so it stays where it is)
+      const da=g.grain?Math.PI:Math.PI/8,bb=bbox(pc.loops.flat()),cx=(bb.x0+bb.x1)/2,cy=(bb.y0+bb.y1)/2,a=(pc.a||0)+da;
+      const base=pc.p.loops,ob=bbox(rotPts(base.flat(),a)),c2=[(ob.x0+ob.x1)/2,(ob.y0+ob.y1)/2];man[E.sel]={a,ox:cx-c2[0],oy:cy-c2[1]};lyBump();layoutRender();}});});}
+function layoutProjectData(){const ph={};for(const[k,v]of Object.entries(S.lyPhoto))if(v&&v.src)ph[k]={src:v.src,iw:v.iw,ih:v.ih,corners:v.corners,sheet:v.sheet||null,W:v.W,H:v.H,fw:v.fw,fh:v.fh,flaw:v.flaw?Array.from(v.flaw).join(''):null};return{photos:ph,manual:S.lyManual};}
+function layoutProjectLoad(L){S.lyPhoto={};S.lyManual={};if(!L||typeof L!=='object')return;
+  for(const[k,v]of Object.entries(L.photos||{})){if(!/^[\w-]{1,40}$/.test(k)||!v||typeof v.src!=='string'||!/^data:image\/(jpeg|png);base64,/.test(v.src))continue;
+    const ph={src:v.src,iw:+v.iw||1,ih:+v.ih||1,corners:Array.isArray(v.corners)&&v.corners.length===4?v.corners.map(c=>[+c[0]||0,+c[1]||0]):[[0,0],[1,0],[1,1],[0,1]]};
+    if(typeof v.sheet==='string'&&/^data:image\/(jpeg|png);base64,/.test(v.sheet)){ph.sheet=v.sheet;ph.W=+v.W;ph.H=+v.H;ph.fw=+v.fw||0;ph.fh=+v.fh||0;ph.flaw=new Uint8Array(ph.fw*ph.fh);
+      if(typeof v.flaw==='string'&&v.flaw.length===ph.flaw.length)for(let i=0;i<ph.flaw.length;i++)ph.flaw[i]=v.flaw.charCodeAt(i)===49?1:0;lyFlawURL(ph);}
+    S.lyPhoto[k]=ph;}
+  for(const[k,v]of Object.entries(L.manual||{})){if(!/^[\w-]{1,40}$/.test(k)||!v||typeof v!=='object')continue;const m={};for(const[n,t]of Object.entries(v))if(t&&isFinite(t.a)&&isFinite(t.ox)&&isFinite(t.oy))m[+n]={a:+t.a,ox:+t.ox,oy:+t.oy};S.lyManual[k]=m;}
+  lyBump();}
+// (the preview's glass for a piece cut from the photographed sheet: the photo itself, turned and moved so the bit
+// under the piece on the sheet is the bit that shows in the panel)
+const texSheet=new Map();
+function sheetTexFor(p){const g=p.g&&S.pr.glass.find(x=>x.id===p.g),ph=g&&S.lyPhoto[g.id];if(!ph||!ph.sheet||!S.layPlan)return null;
+  const G=S.layPlan.glasses.find(G=>G.g.id===g.id),q=G&&G.sheets[0]&&G.sheets[0].photo&&G.sheets[0].pieces.find(x=>x.p===p);if(!q||q.a==null)return null;return{ph,q,W:ph.W,H:ph.H};}
 
 })();
 </script>

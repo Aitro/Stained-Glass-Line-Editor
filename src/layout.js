@@ -4,7 +4,7 @@
 // strip into blocks, and a block holding more than one piece is broken across once more; every piece then sits on
 // its own small piece of glass. Big pieces go first; small ones fill the room left beside them. Pieces of glass
 // with a grain keep the direction they have in the pattern; the others are turned to sit flat in their strip.
-S.layoutOn=false;S.tab='pattern';S.layRun=0;
+S.layoutOn=false;S.tab='pattern';S.layRun=0;S.lyPhoto={};S.lyManual={};S.lyEdit=null;const FLAW_PPI=10,SHEET_PPI=50;
 if(!('layGap'in S.pr))S.pr.layGap=0.25;if(!('layEdge'in S.pr))S.pr.layEdge=0.25;
 function setTab(t){if(t!=='pattern'&&t!=='price'&&t!=='layout')t='pattern';S.tab=t;const app=document.querySelector('.app');
   if(t==='price')setPriceTab(true);else if(S.priceOn)setPriceTab(false);
@@ -77,8 +77,11 @@ function pairUp(bases,grain,gap){const n=bases.length,info=bases.map(b=>{const a
 function layoutPlan(){const M=S.prM,P=S.pr;if(!M)return null;const gap=Math.max(0,+P.layGap||0),roughEdge=Math.max(0,+P.layEdge||0);
   const out={glasses:[],untagged:0,tooBig:[]};
   for(const g of P.glass){const ps=M.pieces.filter(p=>p.g===g.id);if(!ps.length)continue;const W=+g.sw||12,H=+g.sh||12,mode=g.lay||'tight',edge=g.rough?roughEdge:0;   // (clean, straight sheet edges: pieces may sit right on them)
-    const bases=ps.map(pieceBase);let sheets,tooBig;
-    if(mode==='tight'){const r=nestSheets(bases,W,H,gap,edge,g.grain);sheets=r.sheets.map((sh,i)=>({g,W,H,n:i+1,mode,pieces:sh.pieces,cuts:[],left:sh.left}));tooBig=r.tooBig;}
+    const bases=ps.map(pieceBase);let sheets,tooBig;const ph=S.lyPhoto[g.id]&&S.lyPhoto[g.id].sheet?S.lyPhoto[g.id]:null;
+    if(mode==='tight'||ph){let ex=null;
+      if(ph){const man=S.lyManual[g.id]||{},fixed=[];for(const b of bases){const m=man[b.p.n];if(m)fixed.push({b,a:m.a,ox:m.ox,oy:m.oy});}
+        ex={fixed,flaw:ph.flaw?(x,y)=>{const i=Math.floor(y*FLAW_PPI)*ph.fw+Math.floor(x*FLAW_PPI);return ph.flaw[i]===1;}:null};}
+      const r=nestSheets(bases,W,H,gap,edge,g.grain,ex);sheets=r.sheets.map((sh,i)=>({g,W,H,n:i+1,mode:'tight',photo:i===0&&!!ph,pieces:sh.pieces,cuts:[],left:sh.left}));tooBig=r.tooBig;}
     else{
       const groups=mode==='pairs'?pairUp(bases,g.grain,gap):bases.map(b=>({parts:[b],splits:[]}));
       const uw=W-2*edge,uh=H-2*edge,fitsAny=o=>(o.w<=uw+1e-9&&o.h<=uh+1e-9)||(!g.grain&&o.h<=uw+1e-9&&o.w<=uh+1e-9);
@@ -188,15 +191,15 @@ function layoutCuts(s,W,H,gap,edge){const c=[];
 // (several orders are tried, the first three set (biggest by area, by length, by width), then shuffled ones for as long
 // as there is time; kept: the one with fewest sheets and, of those, the least glass on the last sheet. The shapes of
 // each piece at each turn are worked out once and shared by every try.)
-function nestSheets(bases,W,H,gap,edge,grain){let best=null;const cache=new Map(),t0=performance.now();let seed=1;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
+function nestSheets(bases,W,H,gap,edge,grain,ex){let best=null;const fixedSet=new Set(ex&&ex.fixed?ex.fixed.map(f=>f.b):[]);bases=bases.filter(b=>!fixedSet.has(b));const cache=new Map(),t0=performance.now();let seed=1;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
   const bw=b=>{const A=bbox(b.loops[b.outer]);return A;};
   const orders=[a=>a.slice().sort((a,b)=>b.p.white-a.p.white),a=>a.slice().sort((a,b)=>{const A=bw(a),B=bw(b);return Math.max(B.w,B.h)-Math.max(A.w,A.h);}),a=>a.slice().sort((a,b)=>{const A=bw(a),B=bw(b);return Math.min(B.w,B.h)-Math.min(A.w,A.h);})];
-  for(let k=0;;k++){if(k>=3&&performance.now()-t0>2500)break;if(k>=60)break;
+  for(let k=0;;k++){if(k>=3&&performance.now()-t0>(ex?600:2500))break;if(k>=60)break;
     const order=k<3?orders[k](bases):bases.map(b=>({b,k:b.p.white*(0.55+0.9*rnd())})).sort((x,y)=>y.k-x.k).map(x=>x.b);
-    const r=nestOnce(order,W,H,gap,edge,grain,cache),last=r.sheets[r.sheets.length-1];
+    const r=nestOnce(order,W,H,gap,edge,grain,cache,ex),last=r.sheets[r.sheets.length-1];
     const sc=r.tooBig.length*1e9+r.sheets.length*1e6+(last?last.pieces.reduce((t,q)=>t+q.p.white,0)*100+last.maxY:0);if(!best||sc<best.sc)best={sc,r};}
   return best.r;}
-function nestOnce(order,W,H,gap,edge,grain,cache){const res=16,GW=Math.floor(W*res),GH=Math.floor(H*res),gc=Math.ceil(gap*res),ec=Math.ceil(edge*res),sheets=[],tooBig=[];
+function nestOnce(order,W,H,gap,edge,grain,cache,ex){const res=16,GW=Math.floor(W*res),GH=Math.floor(H*res),gc=Math.ceil(gap*res),ec=Math.ceil(edge*res),sheets=[],tooBig=[];
   const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
   const mask=(loops,bb,grow)=>{const pad=grow+2,w=Math.ceil(bb.w*res)+2*pad,h=Math.ceil(bb.h*res)+2*pad;cv.width=w;cv.height=h;cx.clearRect(0,0,w,h);cx.fillStyle=cx.strokeStyle='#000';
     cx.lineJoin='round';cx.lineWidth=1+2*grow;const path=new Path2D();for(const L of loops){L.forEach(([x,y],i)=>{const X=(x-bb.x0)*res+pad,Y=(y-bb.y0)*res+pad;i?path.lineTo(X,Y):path.moveTo(X,Y);});path.closePath();}
@@ -205,7 +208,15 @@ function nestOnce(order,W,H,gap,edge,grain,cache){const res=16,GW=Math.floor(W*r
     return{w,h,pad,rows};};
   const turns=b=>{if(grain)return[0,Math.PI];const f=flatTurn(b.loops[b.outer]);const t=[];for(let k=0;k<16;k++)t.push(f+k*Math.PI/8);return t;};
   const newSheet=()=>{const occ=new Uint8Array(GW*GH);for(let y=0;y<GH;y++)for(let x=0;x<GW;x++)if(x<ec||y<ec||x>=GW-ec||y>=GH-ec)occ[y*GW+x]=1;
-    const pre=new Int32Array(GH*(GW+1));const s={occ,pre,pieces:[],maxY:0};for(let y=0;y<GH;y++)rowPre(s,y);sheets.push(s);return s;};
+    // (the sheet in your photo, the first one: its flaws are no-go, and pieces you placed yourself are there first)
+    if(ex&&!sheets.length&&ex.flaw)for(let y=0;y<GH;y++)for(let x=0;x<GW;x++)if(ex.flaw((x+0.5)/res,(y+0.5)/res))occ[y*GW+x]=1;
+    const pre=new Int32Array(GH*(GW+1));const s={occ,pre,pieces:[],maxY:0};for(let y=0;y<GH;y++)rowPre(s,y);
+    if(ex&&!sheets.length&&ex.fixed)for(const f of ex.fixed){const loops=f.b.loops.map(L=>rotPts(L,f.a)),bb=bbox(loops[f.b.outer]),big=mask(loops,bb,gc),mv=([x,y])=>[x+f.ox,y+f.oy];
+      s.pieces.push({p:f.b.p,loops:loops.map(L=>L.map(mv)),lab:mv(rotPts([f.b.lab],f.a)[0]),a:f.a,ox:f.ox,oy:f.oy,fixed:true});
+      const BX=Math.round((bb.x0+f.ox)*res)-big.pad,BY=Math.round((bb.y0+f.oy)*res)-big.pad;
+      for(let r=0;r<big.rows.length;r++){const yy=BY+r;if(yy<0||yy>=GH)continue;for(const[a,c]of big.rows[r])for(let x=Math.max(0,BX+a);x<=Math.min(GW-1,BX+c);x++)occ[yy*GW+x]=1;rowPre(s,yy);}
+      s.maxY=Math.max(s.maxY,bb.y1+f.oy);}
+    sheets.push(s);return s;};
   const rowPre=(s,y)=>{const o=y*(GW+1);s.pre[o]=0;for(let x=0;x<GW;x++)s.pre[o+x+1]=s.pre[o+x]+s.occ[y*GW+x];};
   // (how much of the band just round a piece's spaced-out shape is already taken: 0 in open glass, 1 boxed in)
   const touch=(s,m,X,Y)=>{let n=0,t=0;for(let r=0;r<m.rows.length;r++){const yy=Y+r;for(const[a,b]of m.rows[r]){t+=b-a+1;if(yy<0||yy>=GH){n+=b-a+1;continue;}const o=yy*(GW+1),xa=Math.max(0,X+a),xb=Math.min(GW-1,X+b);
@@ -225,11 +236,12 @@ function nestOnce(order,W,H,gap,edge,grain,cache){const res=16,GW=Math.floor(W*r
     if(!placed){const bb=bbox(b.loops[b.outer]);tooBig.push({p:b.p,w:Math.min(bb.w,bb.h),h:Math.max(bb.w,bb.h)});continue;}
     // (the piece's outline where it now sits, in inches; and the spaced-out shape marked taken on the grid)
     const{s,o,X,Y}=placed,ox=(X+o.m.pad)/res-o.bb.x0,oy=(Y+o.m.pad)/res-o.bb.y0,mv=([x,y])=>[x+ox,y+oy];
-    s.pieces.push({p:b.p,loops:o.loops.map(L=>L.map(mv)),lab:mv(rotPts([b.lab],o.a)[0])});
+    s.pieces.push({p:b.p,loops:o.loops.map(L=>L.map(mv)),lab:mv(rotPts([b.lab],o.a)[0]),a:o.a,ox,oy});
     const BX=X-(o.big.pad-o.m.pad),BY=Y-(o.big.pad-o.m.pad);
     for(let r=0;r<o.big.rows.length;r++){const yy=BY+r;if(yy<0||yy>=GH)continue;for(const[a,c]of o.big.rows[r])for(let x=Math.max(0,BX+a);x<=Math.min(GW-1,BX+c);x++)s.occ[yy*GW+x]=1;rowPre(s,yy);}
     s.maxY=Math.max(s.maxY,oy+o.bb.y1);}
   for(const s of sheets){const left=H-s.maxY-edge;s.left=left>0.5?{w:W,h:left,side:'bottom'}:null;}
+  if(ex&&!sheets.length&&ex.fixed&&ex.fixed.length)newSheet();
   return{sheets:sheets.filter(s=>s.pieces.length),tooBig};}
 
 // ---- showing it ----
@@ -264,7 +276,7 @@ function sheetSVG(s,opt){opt=opt||{};const g=s.g,pad=0.15;
   return h+'</svg>';}
 function layoutRender(){const V=$('layoutView');if(!S.layoutOn||!S.prM)return;const P=S.pr;
   // (worked out again only when something it depends on changed)
-  const key=JSON.stringify([S.prM.url,P.layGap,P.layEdge,P.glass.map(g=>[g.id,g.sw,g.sh,g.grain,g.rough,g.lay,g.color,g.name]),S.prM.pieces.map(p=>p.g)]);
+  const key=JSON.stringify([S.prM.url,P.layGap,P.layEdge,S.lyRev||0,P.glass.map(g=>[g.id,g.sw,g.sh,g.grain,g.rough,g.lay,g.color,g.name]),S.prM.pieces.map(p=>p.g)]);
   if(S.layKey!==key||!S.layPlan){if(!V.querySelector('.ly-working'))V.insertAdjacentHTML('afterbegin','<p class="pp-wait ly-working">Laying the pieces out…</p>');
     const run=++S.layRun;setTimeout(()=>{if(run!==S.layRun)return;S.layPlan=layoutPlan();S.layKey=key;layoutRender();},30);return;}
   const L=S.layPlan;
@@ -275,13 +287,14 @@ function layoutRender(){const V=$('layoutView');if(!S.layoutOn||!S.prM)return;co
   for(const t of L.tooBig)h+=`<p class="pp-warn">Piece ${t.p.n} (${num(t.w,2)} × ${num(t.h,2)} in) does not fit on a ${fit2(+t.g.sw||12)} × ${fit2(+t.g.sh||12)} in sheet of ${escH(t.g.name)} with the spacing set.</p>`;
   if(!nSheets&&!L.tooBig.length)h+=`<p class="pp-wait">${P.glass.length?'Give the pieces their glass on the Price tab, and they are laid out here on that glass’s sheets.':'Add your glass on the Price tab (name, sheet size, price), give the pieces their glass there, and they are laid out here.'}</p>`;
   h+=`<p class="hint ly-key"><span class="ly-k k1"></span>break first, across the sheet <span class="ly-k k2"></span>then down each strip <span class="ly-k k3"></span>then across a block <span class="ly-k k4"></span>then the straight score between two paired pieces. Each piece then sits on its own piece of glass to cut it from. On sheets laid out tighter, score round each piece where it sits.</p>`;
-  for(const G of L.glasses){h+=`<h3 class="ly-glass"><span class="sw" style="background:${escH(G.g.color)}"></span>${escH(G.g.name)} <span>${fit2(+G.g.sw||12)} × ${fit2(+G.g.sh||12)} in sheets${G.g.grain?', grain kept':''}, ${({strips:'in strips',pairs:'in strips, pieces paired',tight:'fitted by shape'})[G.g.lay||'tight']}</span></h3><div class="ly-grid">`;
+  for(const G of L.glasses){h+=`<h3 class="ly-glass"><span class="sw" style="background:${escH(G.g.color)}"></span>${escH(G.g.name)} <span>${fit2(+G.g.sw||12)} × ${fit2(+G.g.sh||12)} in sheets${G.g.grain?', grain kept':''}, ${G.sheets[0]&&G.sheets[0].photo?'fitted on your sheet photo':({strips:'in strips',pairs:'in strips, pieces paired',tight:'fitted by shape'})[G.g.lay||'tight']}</span><button class="ly-photo" data-photo="${G.g.id}">${S.lyPhoto[G.g.id]&&S.lyPhoto[G.g.id].sheet?'Your sheet photo…':'Lay out on a photo of my sheet…'}</button></h3><div class="ly-grid">`;
     for(const s of G.sheets){const pct=s.area/(s.W*s.H)*100;
       h+=`<figure class="ly-card">${sheetSVG(s)}<figcaption><div><b>Sheet ${s.n} of ${G.sheets.length}</b> · ${s.pieces.length} piece${s.pieces.length>1?'s':''} · pieces cover ${Math.round(pct)}% of the sheet</div>`+
         (s.mode==='tight'?`<span>Score round each piece where it sits; no straight breaks across.</span>`:s.fills?`<span>${s.fills} smaller piece${s.fills>1?'s sit':' sits'} in the room beside bigger ones (no break line through ${s.fills>1?'them':'it'}): score round ${s.fills>1?'those':'it'} once its block is broken off.</span>`:'')+(s.left?`<span>A ${fit2(s.left.w)} × ${fit2(s.left.h)} in strip along the ${s.left.side} is left over.</span>`:'')+
         `<span class="ly-one"><button data-png="${G.g.id}:${s.n}">Picture</button><button data-dxf1="${G.g.id}:${s.n}">DXF</button><button data-print1="${G.g.id}:${s.n}">Full-size print</button></span></figcaption></figure>`;}
     h+='</div>';}
-  V.innerHTML=h;}
+  if(S.lyEdit)h=lyEditorHTML()+h;
+  V.innerHTML=h;if(S.lyEdit)lyEditorWire();}
 function lySheet(key){const[id,n]=key.split(':');const G=S.layPlan&&S.layPlan.glasses.find(G=>G.g.id===id);return G&&G.sheets[+n-1];}
 const lyName=(s,ext)=>(S.name.replace(/-\d.*$/,'')||S.name)+'-'+(s.g.name||'glass').replace(/[^\w.-]+/g,'-').replace(/^-|-$/g,'').slice(0,40)+'-sheet'+s.n+'.'+ext;
 const lyAll=()=>S.layPlan?S.layPlan.glasses.flatMap(G=>G.sheets):[];
@@ -328,7 +341,8 @@ async function sheetPrint(list){const lists=[];for(const s of list){const G=S.la
     const r=await printPages({big:sheetCanvas(s,PRINT.ppi,true),Wi:s.W,Hi:s.H,title:(S.name.replace(/-\d.*$/,'')||S.name)+': '+s.g.name+', sheet '+s.n+' of '+G.sheets.length,what:'Sheet',tag:'S'+(lyAll().indexOf(s)+1)});
     if(!r)return null;lists.push(r.pages);}
   return pdfBytes(joinPages(lists));}
-$('layoutView').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||!S.layPlan)return;const note=$('note'),base=S.name.replace(/-\d.*$/,'')||S.name;
+$('layoutView').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||!S.layPlan)return;
+  if(b.dataset.photo){S.lyEdit={gid:b.dataset.photo,step:S.lyPhoto[b.dataset.photo]&&S.lyPhoto[b.dataset.photo].sheet?'sheet':'load'};layoutRender();$('layoutView').scrollTop=0;return;}const note=$('note'),base=S.name.replace(/-\d.*$/,'')||S.name;
   try{
     if(b.id==='lyPics'){const name=base+'-sheets.pdf',tgt=saveTarget('pdf',name);await save(new Blob([sheetPicturesPDF(lyAll())],{type:'application/pdf'}),'pdf',tgt,name);}
     else if(b.id==='lyPrint'){const name=base+'-sheets-full-size-letter.pdf',tgt=saveTarget('pdf',name);note.textContent='Laying the sheets out on letter pages…';const bytes=await sheetPrint(lyAll());
@@ -338,3 +352,95 @@ $('layoutView').addEventListener('click',async e=>{const b=e.target.closest('but
     else if(b.dataset.dxf1){const s=lySheet(b.dataset.dxf1);if(!s)return;const name=lyName(s,'dxf'),tgt=saveTarget('dxf',name);await save(sheetDXF(s),'dxf',tgt,name);note.textContent+=' The sheet edge is on its own layer, SHEET.';}
     else if(b.dataset.print1){const s=lySheet(b.dataset.print1);if(!s)return;const name=lyName(s,'pdf').replace(/\.pdf$/,'-full-size-letter.pdf'),tgt=saveTarget('pdf',name);const bytes=await sheetPrint([s]);if(!bytes)return;await save(new Blob([bytes],{type:'application/pdf'}),'pdf',tgt,name);note.textContent+=' Print at Actual size / 100%.';}
   }catch(err){note.textContent='Could not save that: '+(err&&err.message||err);}});
+
+// ---- laying out on a photo of your own sheet ----
+// Take a photo of the sheet you are about to cut, from above. Drag four dots onto its corners and it is
+// straightened to the sheet's real size. Paint over any flaw (a bubble, a chip, a streak you don't want) and
+// pieces keep off it. Drag any piece to the part of the glass you want it cut from (say, a streak running down
+// a fin), turn it, and the rest are fitted round it. The colour preview then shows each piece in the very bit of
+// glass it will be cut from.
+function lyEditorHTML(){const E=S.lyEdit,g=S.pr.glass.find(x=>x.id===E.gid);if(!g){S.lyEdit=null;return'';}const ph=S.lyPhoto[g.id],W=+g.sw||12,H=+g.sh||12;
+  let h=`<section class="ly-ed" aria-label="Sheet photo for ${escH(g.name)}"><div class="ly-ed-top"><h3>${escH(g.name)}: your ${fit2(W)} × ${fit2(H)} in sheet</h3><button data-ed="close">Done</button></div>`;
+  if(E.step==='load'||!ph||!ph.src){h+=`<p>Take a photo of the sheet from straight above, on a plain table, with all four corners in view. Then open it here.</p>
+      <label class="primary-like"><input type="file" accept="image/*" data-ed="file" hidden>Open the photo</label>`;}
+  else if(E.step==='corners'){h+=`<p>Drag the four dots onto the sheet’s corners: <b>1</b> top-left, <b>2</b> top-right, <b>3</b> bottom-right, <b>4</b> bottom-left (as the sheet sits, ${fit2(W)} in across, ${fit2(H)} in down).</p>
+      <svg class="ly-ed-svg" id="lyCorners" viewBox="0 0 ${ph.iw} ${ph.ih}"><image href="${ph.src}" width="${ph.iw}" height="${ph.ih}"/><polygon points="${ph.corners.map(c=>c.join(',')).join(' ')}" class="ly-quad"/>`+
+      ph.corners.map((c,i)=>`<g class="ly-dot" data-i="${i}" transform="translate(${c[0]},${c[1]})"><circle r="${Math.max(ph.iw,ph.ih)/60}"/><text y="${Math.max(ph.iw,ph.ih)/140}" style="font-size:${Math.max(ph.iw,ph.ih)/45}px">${i+1}</text></g>`).join('')+`</svg>
+      <div class="ly-ed-acts"><button class="primary" data-ed="straighten">Straighten the sheet</button><label><input type="file" accept="image/*" data-ed="file" hidden><span class="linkish">Use another photo</span></label></div>`;}
+  else{const sh=S.layPlan&&S.layPlan.glasses.find(G=>G.g.id===g.id),s1=sh&&sh.sheets[0]&&sh.sheets[0].photo?sh.sheets[0]:null,man=S.lyManual[g.id]||{};
+    h+=`<p>${E.flaw?'Paint over any flaw to keep pieces off it. ':'Drag a piece to where you want it cut from; it stays there and the rest fit round it. '}Click a piece, then <b>Turn</b> to turn it${g.grain?' half round (grain kept)':''}.</p>
+      <div class="ly-ed-acts"><button data-ed="flaw" aria-pressed="${!!E.flaw}">Mark flaws</button><button data-ed="clearflaw">Clear flaws</button><button data-ed="turn"${E.sel?'':' disabled'}>Turn</button><button data-ed="free"${E.sel&&man[E.sel]?'':' disabled'}>Let it move again</button><button data-ed="freeall"${Object.keys(man).length?'':' disabled'}>Let them all move</button><button data-ed="corners">Move the corners</button><button data-ed="remove">Stop using this photo</button></div>
+      <svg class="ly-ed-svg sheet" id="lySheetEd" viewBox="0 0 ${W} ${H}"><image href="${ph.sheet}" width="${W}" height="${H}" preserveAspectRatio="none"/>`+
+      (ph.flawURL?`<image href="${ph.flawURL}" width="${W}" height="${H}" preserveAspectRatio="none" class="ly-flawimg"/>`:'')+
+      (s1?s1.pieces.map(q=>`<g class="ly-epc${E.sel===q.p.n?' sel':''}${man[q.p.n]?' fixed':''}" data-n="${q.p.n}"><path d="${q.loops.map(L=>'M'+L.map(([x,y])=>x.toFixed(3)+','+y.toFixed(3)).join('L')+'Z').join('')}" fill-rule="evenodd"/><text x="${q.lab[0].toFixed(3)}" y="${(q.lab[1]+0.08).toFixed(3)}">${q.p.n}</text></g>`).join(''):'')+`</svg>
+      <p class="hint">Pieces with a solid outline are where you put them; the dashed ones are fitted round them. ${sh&&sh.sheets.length>1?(sh.sheets.length-1)+' more sheet'+(sh.sheets.length>2?'s':'')+' of this glass below.':''}</p>`;}
+  return h+'</section>';}
+function lyBump(){S.lyRev=(S.lyRev||0)+1;}
+function homography(src,dst){// (the 3x3 map taking four points src to four points dst, solved as 8 equations)
+  const A=[],B=[];for(let i=0;i<4;i++){const[x,y]=src[i],[u,v]=dst[i];A.push([x,y,1,0,0,0,-u*x,-u*y]);B.push(u);A.push([0,0,0,x,y,1,-v*x,-v*y]);B.push(v);}
+  const n=8;for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;[A[c],A[p]]=[A[p],A[c]];[B[c],B[p]]=[B[p],B[c]];
+    for(let r=0;r<n;r++){if(r===c)continue;const f=A[r][c]/A[c][c];for(let k=c;k<n;k++)A[r][k]-=f*A[c][k];B[r]-=f*B[c];}}
+  const h=B.map((b,i)=>b/A[i][i]);return[...h,1];}
+async function lyStraighten(g){const ph=S.lyPhoto[g.id],W=+g.sw||12,H=+g.sh||12,img=new Image();img.src=ph.src;await img.decode();
+  const c0=document.createElement('canvas');c0.width=ph.iw;c0.height=ph.ih;const x0=c0.getContext('2d');x0.drawImage(img,0,0);const sd=x0.getImageData(0,0,ph.iw,ph.ih).data;
+  const ow=Math.round(W*SHEET_PPI),oh=Math.round(H*SHEET_PPI),Hm=homography([[0,0],[ow,0],[ow,oh],[0,oh]],ph.corners),c=document.createElement('canvas');c.width=ow;c.height=oh;const cx=c.getContext('2d'),od=cx.createImageData(ow,oh);
+  for(let y=0;y<oh;y++)for(let x=0;x<ow;x++){const X=x+0.5,Y=y+0.5,w=Hm[6]*X+Hm[7]*Y+1,u=(Hm[0]*X+Hm[1]*Y+Hm[2])/w-0.5,v=(Hm[3]*X+Hm[4]*Y+Hm[5])/w-0.5;
+    const u0=Math.max(0,Math.min(ph.iw-2,Math.floor(u))),v0=Math.max(0,Math.min(ph.ih-2,Math.floor(v))),fu=Math.max(0,Math.min(1,u-u0)),fv=Math.max(0,Math.min(1,v-v0)),o=4*(y*ow+x);
+    for(let k=0;k<3;k++){const a=sd[4*(v0*ph.iw+u0)+k],b=sd[4*(v0*ph.iw+u0+1)+k],cc=sd[4*((v0+1)*ph.iw+u0)+k],d=sd[4*((v0+1)*ph.iw+u0+1)+k];od.data[o+k]=(a*(1-fu)+b*fu)*(1-fv)+(cc*(1-fu)+d*fu)*fv;}od.data[o+3]=255;}
+  cx.putImageData(od,0,0);ph.sheet=c.toDataURL('image/jpeg',0.88);ph.W=W;ph.H=H;
+  if(!ph.flaw||ph.fw!==Math.ceil(W*FLAW_PPI)){ph.fw=Math.ceil(W*FLAW_PPI);ph.fh=Math.ceil(H*FLAW_PPI);ph.flaw=new Uint8Array(ph.fw*ph.fh);ph.flawURL=null;}
+  texSheet.delete(g.id);lyBump();}
+function lyFlawURL(ph){const c=document.createElement('canvas');c.width=ph.fw;c.height=ph.fh;const x=c.getContext('2d'),d=x.createImageData(ph.fw,ph.fh);let any=false;
+  for(let i=0;i<ph.flaw.length;i++)if(ph.flaw[i]){any=true;d.data[4*i]=220;d.data[4*i+1]=40;d.data[4*i+2]=40;d.data[4*i+3]=150;}x.putImageData(d,0,0);ph.flawURL=any?c.toDataURL():null;}
+function lyEditorWire(){const E=S.lyEdit,g=S.pr.glass.find(x=>x.id===E.gid),ph=S.lyPhoto[E.gid];
+  const V=$('layoutView'),fileIn=V.querySelector('input[data-ed="file"]');
+  if(fileIn)fileIn.addEventListener('change',()=>{const f=fileIn.files&&fileIn.files[0];if(!f)return;const url=URL.createObjectURL(f),im=new Image();
+    im.onload=()=>{const k=Math.min(1,2000/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(url);
+      const iw=c.width,ih=c.height;S.lyPhoto[g.id]={src:c.toDataURL('image/jpeg',0.9),iw,ih,corners:[[iw*0.1,ih*0.1],[iw*0.9,ih*0.1],[iw*0.9,ih*0.9],[iw*0.1,ih*0.9]]};E.step='corners';layoutRender();};
+    im.onerror=()=>{URL.revokeObjectURL(url);$('note').textContent='That photo could not be opened. Try a JPG or PNG.';};im.src=url;});
+  const svgPt=(svg,e)=>{const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;return p.matrixTransform(svg.getScreenCTM().inverse());};
+  const cs=$('lyCorners');if(cs){let drag=null;cs.addEventListener('pointerdown',e=>{const d=e.target.closest('.ly-dot');if(!d)return;drag=+d.dataset.i;cs.setPointerCapture(e.pointerId);e.preventDefault();});
+    cs.addEventListener('pointermove',e=>{if(drag==null)return;const q=svgPt(cs,e);ph.corners[drag]=[Math.max(0,Math.min(ph.iw,q.x)),Math.max(0,Math.min(ph.ih,q.y))];
+      cs.querySelector(`.ly-dot[data-i="${drag}"]`).setAttribute('transform',`translate(${ph.corners[drag][0]},${ph.corners[drag][1]})`);cs.querySelector('.ly-quad').setAttribute('points',ph.corners.map(c=>c.join(',')).join(' '));});
+    const end=()=>{drag=null;};cs.addEventListener('pointerup',end);cs.addEventListener('pointercancel',end);}
+  const es=$('lySheetEd');if(es){let drag=null,paint=false;const W=+g.sw||12,H=+g.sh||12;
+    const dab=q=>{const r=0.3*FLAW_PPI,cx=q.x*FLAW_PPI,cy=q.y*FLAW_PPI;for(let y=Math.max(0,Math.floor(cy-r));y<Math.min(ph.fh,Math.ceil(cy+r));y++)for(let x=Math.max(0,Math.floor(cx-r));x<Math.min(ph.fw,Math.ceil(cx+r));x++)if((x+0.5-cx)**2+(y+0.5-cy)**2<=r*r)ph.flaw[y*ph.fw+x]=1;
+      const c=document.createElementNS('http://www.w3.org/2000/svg','circle');c.setAttribute('cx',q.x);c.setAttribute('cy',q.y);c.setAttribute('r',0.3);c.setAttribute('class','ly-dab');es.appendChild(c);};
+    es.addEventListener('pointerdown',e=>{const q=svgPt(es,e);es.setPointerCapture(e.pointerId);e.preventDefault();
+      if(E.flaw){paint=true;dab(q);return;}
+      const gp=e.target.closest('.ly-epc');if(!gp){E.sel=null;layoutRender();return;}
+      const n=+gp.dataset.n,G=S.layPlan.glasses.find(G=>G.g.id===g.id),pc=G.sheets[0].pieces.find(x=>x.p.n===n);E.sel=n;drag={n,gp,q0:q,pc,dx:0,dy:0};gp.classList.add('sel');});
+    es.addEventListener('pointermove',e=>{const q=svgPt(es,e);if(paint){dab(q);return;}if(!drag)return;drag.dx=q.x-drag.q0.x;drag.dy=q.y-drag.q0.y;drag.gp.setAttribute('transform',`translate(${drag.dx},${drag.dy})`);});
+    const end=()=>{if(paint){paint=false;lyFlawURL(ph);lyBump();layoutRender();return;}if(!drag)return;const d=drag;drag=null;
+      if(Math.hypot(d.dx,d.dy)<0.02){layoutRender();return;}
+      // (kept where it was dropped, as long as it stays on the sheet)
+      const bb=bbox(d.pc.loops.flat());const dx=Math.max(-bb.x0,Math.min(W-bb.x1,d.dx)),dy=Math.max(-bb.y0,Math.min(H-bb.y1,d.dy));
+      (S.lyManual[g.id]=S.lyManual[g.id]||{})[d.n]={a:d.pc.a||0,ox:(d.pc.ox||0)+dx,oy:(d.pc.oy||0)+dy};lyBump();layoutRender();};
+    es.addEventListener('pointerup',end);es.addEventListener('pointercancel',end);}
+  V.querySelectorAll('[data-ed]').forEach(b=>{if(b.tagName!=='BUTTON')return;b.addEventListener('click',async()=>{const k=b.dataset.ed,man=S.lyManual[g.id]=S.lyManual[g.id]||{};
+    if(k==='close'){S.lyEdit=null;layoutRender();return;}
+    if(k==='straighten'){b.disabled=true;b.textContent='Straightening…';await new Promise(r=>setTimeout(r,20));await lyStraighten(g);E.step='sheet';layoutRender();return;}
+    if(k==='corners'){E.step='corners';layoutRender();return;}
+    if(k==='flaw'){E.flaw=!E.flaw;layoutRender();return;}
+    if(k==='clearflaw'){if(ph.flaw)ph.flaw.fill(0);ph.flawURL=null;lyBump();layoutRender();return;}
+    if(k==='remove'){delete S.lyPhoto[g.id];delete S.lyManual[g.id];texSheet.delete(g.id);S.lyEdit=null;lyBump();layoutRender();return;}
+    if(k==='freeall'){S.lyManual[g.id]={};lyBump();layoutRender();return;}
+    if(k==='free'&&E.sel){delete man[E.sel];lyBump();layoutRender();return;}
+    if(k==='turn'&&E.sel){const G=S.layPlan.glasses.find(G=>G.g.id===g.id),pc=G&&G.sheets[0].pieces.find(x=>x.p.n===E.sel);if(!pc)return;
+      // (turned about its own middle, so it stays where it is)
+      const da=g.grain?Math.PI:Math.PI/8,bb=bbox(pc.loops.flat()),cx=(bb.x0+bb.x1)/2,cy=(bb.y0+bb.y1)/2,a=(pc.a||0)+da;
+      const base=pc.p.loops,ob=bbox(rotPts(base.flat(),a)),c2=[(ob.x0+ob.x1)/2,(ob.y0+ob.y1)/2];man[E.sel]={a,ox:cx-c2[0],oy:cy-c2[1]};lyBump();layoutRender();}});});}
+function layoutProjectData(){const ph={};for(const[k,v]of Object.entries(S.lyPhoto))if(v&&v.src)ph[k]={src:v.src,iw:v.iw,ih:v.ih,corners:v.corners,sheet:v.sheet||null,W:v.W,H:v.H,fw:v.fw,fh:v.fh,flaw:v.flaw?Array.from(v.flaw).join(''):null};return{photos:ph,manual:S.lyManual};}
+function layoutProjectLoad(L){S.lyPhoto={};S.lyManual={};if(!L||typeof L!=='object')return;
+  for(const[k,v]of Object.entries(L.photos||{})){if(!/^[\w-]{1,40}$/.test(k)||!v||typeof v.src!=='string'||!/^data:image\/(jpeg|png);base64,/.test(v.src))continue;
+    const ph={src:v.src,iw:+v.iw||1,ih:+v.ih||1,corners:Array.isArray(v.corners)&&v.corners.length===4?v.corners.map(c=>[+c[0]||0,+c[1]||0]):[[0,0],[1,0],[1,1],[0,1]]};
+    if(typeof v.sheet==='string'&&/^data:image\/(jpeg|png);base64,/.test(v.sheet)){ph.sheet=v.sheet;ph.W=+v.W;ph.H=+v.H;ph.fw=+v.fw||0;ph.fh=+v.fh||0;ph.flaw=new Uint8Array(ph.fw*ph.fh);
+      if(typeof v.flaw==='string'&&v.flaw.length===ph.flaw.length)for(let i=0;i<ph.flaw.length;i++)ph.flaw[i]=v.flaw.charCodeAt(i)===49?1:0;lyFlawURL(ph);}
+    S.lyPhoto[k]=ph;}
+  for(const[k,v]of Object.entries(L.manual||{})){if(!/^[\w-]{1,40}$/.test(k)||!v||typeof v!=='object')continue;const m={};for(const[n,t]of Object.entries(v))if(t&&isFinite(t.a)&&isFinite(t.ox)&&isFinite(t.oy))m[+n]={a:+t.a,ox:+t.ox,oy:+t.oy};S.lyManual[k]=m;}
+  lyBump();}
+// (the preview's glass for a piece cut from the photographed sheet: the photo itself, turned and moved so the bit
+// under the piece on the sheet is the bit that shows in the panel)
+const texSheet=new Map();
+function sheetTexFor(p){const g=p.g&&S.pr.glass.find(x=>x.id===p.g),ph=g&&S.lyPhoto[g.id];if(!ph||!ph.sheet||!S.layPlan)return null;
+  const G=S.layPlan.glasses.find(G=>G.g.id===g.id),q=G&&G.sheets[0]&&G.sheets[0].photo&&G.sheets[0].pieces.find(x=>x.p===p);if(!q||q.a==null)return null;return{ph,q,W:ph.W,H:ph.H};}

@@ -1220,7 +1220,11 @@ $('fixDraw').addEventListener('click',()=>{closeFixPop();setAreaMode(false);S.sy
 // Every glass piece (the white space between lines) is looked at for what is hard to cut or likely to break:
 // a point sharper than about 30 degrees, an inside curve deeper than it is wide, a sliver under 1/4 inch wide, or a
 // piece too small to hold while grinding. Each is marked on the picture so it can be changed with the line tools.
-const CHECK={pointDeg:30,pointArm:0.12,narrow:0.25,tinyArea:0.15,pocketDepth:0.3,pocketRatio:0.7};
+const CHECK={pointDeg:30,pointArm:0.12,narrow:0.25,tinyArea:0.15,pocketDepth:0.3,pocketRatio:0.7,neck:0.3,neckLobe:2.2};
+// (what to do about each kind of trouble, shown under its mark)
+const CHECK_FIX={'tiny piece':'merge it into a neighbour, or make it bigger','sliver':'widen it, or merge it into a neighbour; solder will cover most of it',
+  'sharp point':'blunt or round the tip a little; thin points snap off','deep inside curve':'add a line across the curve to make two pieces, or make it shallower',
+  'thin neck':'add a line across the neck to make two pieces, or widen it; glass tends to break here'};
 async function runCheck(){if(!S.resultURL)return;const id=++S.checkRun;const c=await cutLoops(true);if(id!==S.checkRun)return;const ppi=c.ppi,marks=[];
   // (how wide each piece is at its widest: the biggest circle that fits inside it)
   const{lab,GW,GH,outside}=c,D=new Float32Array(GW*GH),INF=1e9;for(let i=0;i<GW*GH;i++)D[i]=lab[i]>=0&&lab[i]!==outside?INF:0;
@@ -1232,6 +1236,18 @@ async function runCheck(){if(!S.resultURL)return;const id=++S.checkRun;const c=a
   for(const[o,{L}]of outer){const iss=[],area=c.area[o]/(ppi*ppi),width=2*rmax[o]/ppi;
     if(area<CHECK.tinyArea)iss.push({t:'tiny piece',p:centroid(L)});
     else if(width<CHECK.narrow)iss.push({t:'sliver: under 1/4 inch wide',p:centroid(L)});
+    // (a thin neck: the piece pinches to under CHECK.neck across, between two parts each much wider; cut on its
+    // own, glass tends to crack across the pinch. Found by keeping only the piece's inside wider than the neck:
+    // if that falls into two or more wide parts, they are joined only by a neck)
+    else{const t=CHECK.neck/2*ppi,lobes=[];const bb=pieceBox(lab,GW,GH,o,L,ppi);const seen=new Uint8Array((bb.x1-bb.x0+1)*(bb.y1-bb.y0+1)),bw=bb.x1-bb.x0+1;
+      for(let y=bb.y0;y<=bb.y1;y++)for(let x=bb.x0;x<=bb.x1;x++){const i=y*GW+x,si=(y-bb.y0)*bw+(x-bb.x0);if(seen[si]||lab[i]!==o||D[i]<t)continue;
+        let mx=0,cells=[];const st=[[x,y]];seen[si]=1;while(st.length){const[cx,cy]=st.pop();const ci=cy*GW+cx;cells.push(ci);if(D[ci]>mx)mx=D[ci];
+          for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const nx=cx+dx,ny=cy+dy;if(nx<bb.x0||ny<bb.y0||nx>bb.x1||ny>bb.y1)continue;const ni=ny*GW+nx,nsi=(ny-bb.y0)*bw+(nx-bb.x0);if(seen[nsi]||lab[ni]!==o||D[ni]<t)continue;seen[nsi]=1;st.push([nx,ny]);}}
+        if(mx>=CHECK.neckLobe*t)lobes.push({cells,mx});}
+      if(lobes.length>=2){// (the neck: midway between the closest points of the two biggest wide parts)
+        lobes.sort((a,b)=>b.cells.length-a.cells.length);const A=lobes[0].cells,B=lobes[1].cells,step=Math.max(1,Math.floor(B.length/400));let best=null;
+        for(let a=0;a<A.length;a+=Math.max(1,Math.floor(A.length/400)))for(let b=0;b<B.length;b+=step){const ax=A[a]%GW,ay=(A[a]/GW)|0,bx=B[b]%GW,by=(B[b]/GW)|0,d=(ax-bx)**2+(ay-by)**2;if(!best||d<best.d)best={d,x:(ax+bx)/2,y:(ay+by)/2};}
+        if(best)iss.push({t:'thin neck: under '+fracIn(CHECK.neck)+' across',p:[(best.x-1)/ppi,(best.y-1)/ppi]});}}
     // (evenly spaced points round the outline)
     const R=resampleLoop(L,0.02);const n=R.length;if(n<12){if(iss.length)marks.push({L,iss});continue;}
     let sa=0;for(let i=0;i<n;i++){const a=R[i],b=R[(i+1)%n];sa+=a[0]*b[1]-b[0]*a[1];}const sgn=Math.sign(sa)||1;
@@ -1250,6 +1266,10 @@ async function runCheck(){if(!S.resultURL)return;const id=++S.checkRun;const c=a
   const cnt={};for(const m of marks)for(const q of m.iss){const t=q.t.replace(/ \(.*\)/,'').replace(/:.*/,'');cnt[t]=(cnt[t]||0)+1;}
   $('note').textContent=marks.length?'Pieces to look at: '+Object.entries(cnt).map(([t,n])=>n+' '+t+(n>1?'s':'')).join(', ')+'. They are marked in orange.':'No hard-to-cut pieces found.';
   drawFixLayer();}
+// (the grid box round a piece, from its outline, one cell of room each side)
+function pieceBox(lab,GW,GH,o,L,ppi){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const[x,y]of L){const gx=x*ppi+1,gy=y*ppi+1;if(gx<x0)x0=gx;if(gy<y0)y0=gy;if(gx>x1)x1=gx;if(gy>y1)y1=gy;}
+  return{x0:Math.max(0,Math.floor(x0)-1),y0:Math.max(0,Math.floor(y0)-1),x1:Math.min(GW-1,Math.ceil(x1)+1),y1:Math.min(GH-1,Math.ceil(y1)+1)};}
+const fracIn=v=>{const n=Math.round(v*16);const g=(a,b)=>b?g(b,a%b):a,d=g(n,16);return(n/d)+'/'+(16/d)+'"';};
 function centroid(L){let x=0,y=0;for(const p of L){x+=p[0];y+=p[1];}return[x/L.length,y/L.length];}
 function resampleLoop(L,step){const out=[];let carry=0;for(let i=0;i<L.length;i++){const a=L[i],b=L[(i+1)%L.length],d=Math.hypot(b[0]-a[0],b[1]-a[1]);let t=carry;
     while(t<d){out.push([a[0]+(b[0]-a[0])*t/d,a[1]+(b[1]-a[1])*t/d]);t+=step;}carry=t-d;}return out;}
@@ -1259,7 +1279,9 @@ function hullIdx(P){const idx=P.map((_,i)=>i).sort((a,b)=>P[a][0]-P[b][0]||P[a][
   // (in the order the outline runs, so each hull edge spans the stretch of outline between its two ends)
   return[...new Set([...lo.slice(0,-1),...up.slice(0,-1)])].sort((a,b)=>a-b);}
 function checkMarkup(k){let h='';for(const m of S.checkMarks){h+=`<polygon class="check-piece" points="${m.poly.map(q=>q[0].toFixed(1)+','+q[1].toFixed(1)).join(' ')}" style="stroke-width:${2*k}px"/>`;
-    for(const q of m.iss){h+=`<circle class="check-dot" cx="${q.p[0]}" cy="${q.p[1]}" r="${6*k}" style="stroke-width:${2*k}px"/><text class="check-label" x="${q.p[0]+9*k}" y="${q.p[1]-7*k}" style="font-size:${12*k}px;stroke-width:${3*k}px">${q.t}</text>`;}}
+    for(const q of m.iss){const fx=CHECK_FIX[q.t.replace(/ \(.*\)/,'').replace(/:.*/,'')];
+      h+=`<circle class="check-dot" cx="${q.p[0]}" cy="${q.p[1]}" r="${6*k}" style="stroke-width:${2*k}px"><title>${q.t}${fx?': '+fx:''}</title></circle><text class="check-label" x="${q.p[0]+9*k}" y="${q.p[1]-7*k}" style="font-size:${12*k}px;stroke-width:${3*k}px">${q.t}</text>`+
+        (fx?`<text class="check-label fix" x="${q.p[0]+9*k}" y="${q.p[1]+8*k}" style="font-size:${10.5*k}px;stroke-width:${3*k}px">${fx}</text>`:'');}}
   return h;}
 S.checkRun=0;
 $('fixCheck').addEventListener('click',()=>{S.checkOn=!S.checkOn;$('fixCheck').setAttribute('aria-pressed',String(S.checkOn));if(S.checkOn){$('note').textContent='Checking the pieces…';runCheck();}else{S.checkMarks=null;$('note').textContent='';drawFixLayer();}});
