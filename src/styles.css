@@ -344,3 +344,22 @@ details.pp-sec[open]>summary{margin-bottom:8px}
 .ly-flawimg{pointer-events:none;image-rendering:pixelated}
 .primary-like{align-self:flex-start;background:var(--accent);color:#fff;border-radius:8px;padding:8px 14px;cursor:pointer;font-weight:600}
 .linkish{color:var(--accent);text-decoration:underline;cursor:pointer;font-size:.85rem}
+
+/* Layers: drawings laid over the pattern */
+.layers-layer{position:absolute;left:0;top:0;z-index:1;pointer-events:none;overflow:visible}
+.layers-layer.aligning{pointer-events:auto;cursor:move;z-index:3;touch-action:none}
+.layers-layer .lay-frame{fill:none;stroke:#2e7de6;stroke-width:2;stroke-dasharray:8 5;vector-effect:non-scaling-stroke}
+.lay-item{border:1px solid var(--line);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:6px}
+.lay-item.editing{border-color:var(--accent)}
+.lay-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.lay-row input[type=range]{flex:1;min-width:80px}
+.lay-row button{font-size:.8rem;padding:4px 9px}
+.lay-name{flex:1;min-width:0;font:inherit;font-size:.9rem;border:1px solid var(--line);border-radius:6px;padding:4px 6px;background:var(--bg);color:var(--ink)}
+.lay-eye input{width:18px;height:18px}
+.lay-del{border-color:transparent;color:var(--muted);font-size:1rem}
+.lay-del.sure{color:var(--warn);border-color:var(--warn);font-size:.8rem}
+.lay-align{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:6px}
+.lay-align input[type=number]{width:5em;font-family:var(--f-mono);text-align:right;border:1px solid var(--line);border-radius:6px;padding:4px;background:var(--bg);color:var(--ink)}
+.lay-add{align-self:flex-start;font-size:.88rem;padding:6px 12px;border:1px solid var(--line);border-radius:8px;cursor:pointer;background:var(--panel)}
+.lay-add:hover{border-color:var(--accent)}
+.app.pricing .layers-layer,.app.laying .layers-layer{display:none!important}

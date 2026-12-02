@@ -40,7 +40,7 @@ function loadImage(img,name,isSample){
   const c=document.createElement('canvas');c.width=img.width||img.naturalWidth;c.height=img.height||img.naturalHeight;
   const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
   S.svgLines=img.__svgLines||null;
-  S.srcRaw=c;S.src=$('lightLead').checked?lightLeadCanvas(c):c;S.name=name;S.sample=isSample;S.go=false;S.strokes=null;if(S.resultURL)URL.revokeObjectURL(S.resultURL);S.resultURL=null;S.resultBlob=null;S.svg=null;
+  S.srcRaw=c;S.layers=[];S.lyEditL=null;rebuildSrc();S.name=name;S.sample=isSample;S.go=false;S.strokes=null;if(S.resultURL)URL.revokeObjectURL(S.resultURL);S.resultURL=null;S.resultBlob=null;S.svg=null;
   if(S.fixMode)$('fixBtn').click();closeFixPop();waitForGo();
   loadFixes(name,c.width,c.height);
   $('fileName').textContent=name;$('sampleTag').hidden=!isSample;$('saveProject').disabled=false;$('sSize').textContent=c.width+' × '+c.height+' px';
@@ -133,7 +133,7 @@ function params(){return{auto:$('threshAuto').checked,threshold:+$('thresh').val
 // than traced back from a picture of them, which wobbled a little and blurred where lines meet at a sharp angle.
 // Not when a fix redraws part of the picture first, such as a mirrored area or a line drawn on a photo: then the
 // picture is traced as usual)
-function vecLinesForWorker(){const V=S.svgLines;if(!V||S.mode!=='drawn'||!S.crop||!S.sx||$('lightLead').checked||$('photoIn').checked||$('invert').checked)return null;
+function vecLinesForWorker(){const V=S.svgLines;if(!V||layersMerged()||S.mode!=='drawn'||!S.crop||!S.sx||$('lightLead').checked||$('photoIn').checked||$('invert').checked)return null;
   // (point fixes such as a corner are for Level lines only; Change width only leaves them be)
   if(areasForWorker().length||halvesForWorker().length||linesForWorker().length||guidesForWorker().length)return null;
   const cr=S.crop,kx=S.src.width/V.vb[2],ky=S.src.height/V.vb[3];
@@ -313,7 +313,7 @@ function placeCompare(){const L=$('cmpLayer'),img=$('view');if(L.hidden||!img.na
   L.addEventListener('pointerup',()=>{drag=false;});L.addEventListener('pointercancel',()=>{drag=false;});
   L.tabIndex=0;L.setAttribute('role','slider');L.setAttribute('aria-label','Divider between the original and the new lines');
   L.addEventListener('keydown',e=>{const d=e.key==='ArrowLeft'?-0.05:e.key==='ArrowRight'?0.05:0;if(!d)return;e.preventDefault();S.cmp=Math.max(0,Math.min(1,S.cmp+d));placeCompare();});}
-window.addEventListener('resize',()=>{placeCompare();priceDraw();});
+window.addEventListener('resize',()=>{placeCompare();priceDraw();drawLayers();});
 function makeOverlay(cb){const geo=pageGeom();const c=document.createElement('canvas');c.width=geo.pw;c.height=geo.ph;const g=c.getContext('2d');
   g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.globalAlpha=.45;g.imageSmoothingQuality='high';
   const cr=S.crop;g.save();if(S.rot){const c=geo.map(S.work.w/2,S.work.h/2);g.translate(c[0],c[1]);g.rotate(-S.rot*Math.PI/180);g.translate(-c[0],-c[1]);}
@@ -356,7 +356,7 @@ function showView(){const img=$('view');
   else if(S.view==='compare'){if(!S.strokes)return;if(!S.origPageURL){makeOrigPage(showView);return;}if(S.resultURL)img.src=S.resultURL;img.alt='Pattern with even line width';$('cmpImg').src=S.origPageURL;}
   else{if(S.resultURL)img.src=S.resultURL;img.alt='Pattern with even line width';}
   applyZoom();}
-function applyZoom(){requestAnimationFrame(()=>{placeFixLayer();placeCompare();drawRuler();priceDraw();});const mat=$('mat'),img=$('view');mat.classList.toggle('fit',S.zoom==='fit');
+function applyZoom(){requestAnimationFrame(()=>{placeFixLayer();placeCompare();drawRuler();priceDraw();drawLayers();});const mat=$('mat'),img=$('view');mat.classList.toggle('fit',S.zoom==='fit');
   if(S.zoom==='fit'){img.style.width='';img.style.height='';}
   else{const z=+S.zoom;img.onload=()=>{if(S.zoom!=='fit'){img.style.width=img.naturalWidth*z+'px';img.style.height=img.naturalHeight*z+'px';}};
     if(img.complete&&img.naturalWidth){img.style.width=img.naturalWidth*z+'px';img.style.height=img.naturalHeight*z+'px';}}}
@@ -1301,7 +1301,7 @@ $('fixClear').addEventListener('click',()=>{const n=S.fixes.length;if(!n)return;
   const pop=$('fixPop');pop.querySelector('[data-act="cancel"]').onclick=closeFixPop;pop.querySelector('[data-act="cancel"]').focus();
   pop.querySelector('[data-act="clear"]').onclick=()=>{const before=S.fixes;S.undo=S.undo||[];S.undo.push(JSON.stringify(S.fixes));S.fixes=[];saveFixes();closeFixPop();afterFixChange(before);$('fixClear').focus();};});
 document.addEventListener('keydown',e=>{if(S.priceOn)return;if(e.key==='Enter'&&S.areaPending&&!/^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test((e.target||{}).tagName||'')){e.preventDefault();applyPending();return;}if(e.key==='Enter'&&S.tidy&&!/^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test((e.target||{}).tagName||'')){e.preventDefault();applyTidy();return;}if(e.key!=='Escape')return;if(S.tidy){cancelTidy();return;}if(S.drawMode){press=null;setDrawMode(false);drawFixLayer();return;}if(S.symPending){cancelSym();return;}if(S.areaPending){cancelPending();return;}if(S.areaMode){setAreaMode(false);press=null;drawFixLayer();}if(S.mirrorPick){S.mirrorPick=null;S.fixSel=null;drawFixLayer();setStatus('Mirror cancelled');}if(!$('fixPop').hidden)closeFixPop();});
-$('view').addEventListener('load',()=>{placeFixLayer();drawFixLayer();drawRuler();priceDraw();});
+$('view').addEventListener('load',()=>{placeFixLayer();drawFixLayer();drawRuler();priceDraw();drawLayers();});
 window.addEventListener('resize',()=>{placeFixLayer();drawRuler();});
 $('rulerBtn').addEventListener('click',()=>{S.ruler=!S.ruler;$('rulerBtn').setAttribute('aria-pressed',String(S.ruler));try{localStorage.setItem('lll-ruler',S.ruler?'1':'');}catch(_){}drawRuler();});
 try{if(localStorage.getItem('lll-ruler')){S.ruler=true;$('rulerBtn').setAttribute('aria-pressed','true');}}catch(_){}
@@ -1348,7 +1348,7 @@ $('invert').addEventListener('change',()=>{if(S.src){findCrop();prepare();}});
 $('dropText').addEventListener('change',()=>schedule(run,0));
 $('ovalToRect').addEventListener('change',()=>schedule(run,0));
 // (switching silver or copper lines on or off: the picture is worked out again from the photo as loaded)
-$('lightLead').addEventListener('change',()=>{if(!S.srcRaw)return;S.src=$('lightLead').checked?lightLeadCanvas(S.srcRaw):S.srcRaw;const was=S.crop;findCrop();
+$('lightLead').addEventListener('change',()=>{if(!S.srcRaw)return;rebuildSrc();const was=S.crop;findCrop();
   if($('lockRatio').checked&&was){const z=sizeIn(),r=S.crop.h/S.crop.w;$('sizeH').value=fit2(z.w*r);updateLabels();}prepare();});$('photoIn').addEventListener('change',()=>schedule(run,0));
 $('keepGaps').addEventListener('change',()=>schedule(run,0));
 $('joinPieces').addEventListener('change',()=>schedule(run,0));
@@ -1417,7 +1417,7 @@ function projectSettings(){const o={};for(const id of PROJECT_SETTINGS){const e=
 function setProjectSettings(o){for(const id of PROJECT_SETTINGS){const e=$(id);if(!e||!(id in o))continue;if(e.type==='checkbox')e.checked=!!o[id];else e.value=o[id];}}
 $('saveProject').addEventListener('click',()=>{if(!S.src)return;const name=S.name+'-project.json',tgt=saveTarget('json',name);
   const data=JSON.stringify({app:'lead-line-leveler',kind:'project',version:1,saved:new Date().toISOString(),name:S.name,
-    image:(S.srcRaw||S.src).toDataURL('image/png'),photoKept:true,svgLines:S.svgLines||null,settings:projectSettings(),fixes:S.fixes||[],mode:S.go?S.mode:null,price:priceProjectData()});
+    image:(S.srcRaw||S.src).toDataURL('image/png'),photoKept:true,svgLines:S.svgLines||null,settings:projectSettings(),fixes:S.fixes||[],mode:S.go?S.mode:null,price:priceProjectData(),layers:layersProjectData()});
   save(data,'json',tgt,name);});
 function openProject(file){const r=new FileReader();r.onerror=()=>setStatus('Could not read that file.',false);
   r.onload=()=>{let P;try{P=JSON.parse(r.result);}catch(e){P=null;}
@@ -1434,6 +1434,7 @@ function openProject(file){const r=new FileReader();r.onerror=()=>setStatus('Cou
       setProjectSettings(st);updateLabels();rememberSize();prepare();
       S.fixes=Array.isArray(P.fixes)?P.fixes:[];S.undo=[];saveFixes();
       priceProjectLoad(P.price);
+      layersProjectLoad(P.layers);
       if(P.mode==='level'||P.mode==='drawn')setMode(P.mode);
       $('note').textContent='Opened the project '+(P.name||'')+(P.saved?' (saved '+new Date(P.saved).toLocaleString()+')':'')+'.';};
     img.src=P.image;};
@@ -1914,4 +1915,5 @@ function markFixes(PUR,BLU,w,h,toW,cell){const pts=S.strokes,offs=S.offs,lwW=Mat
 
 /*@@price.js@@*/
 /*@@layout.js@@*/
+/*@@layers.js@@*/
 })();

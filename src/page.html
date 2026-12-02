@@ -48,6 +48,8 @@
       <label class="check"><input id="exactSize" type="checkbox"><span>Save at exactly this size<br><span class="hint">No margin: the outside edge of the lead lands exactly on the width and height above, in the PNG, SVG and DXF. Otherwise ¼″ of blank margin goes round it.</span></span></label>
     </section>
 
+    <section class="group" id="layersBox" aria-label="Layers"></section>
+
     <section class="group">
       <div class="label">Line width</div>
       <div class="big-width">
@@ -150,6 +152,7 @@
       <div class="stage"><img id="view" alt="Pattern preview"></div>
       <svg id="rulerLayer" class="ruler-layer" hidden aria-hidden="true"></svg>
       <svg id="measureLayer" class="measure-layer" hidden aria-label="Measuring tape"></svg>
+      <svg id="layersLayer" class="layers-layer" aria-hidden="true"></svg>
       <svg id="priceLayer" class="price-layer" hidden aria-label="Glass pieces: click or drag across pieces to give them the chosen glass"></svg>
       <svg id="fixLayer" class="fix-layer" hidden aria-label="Junctions you can fix"></svg>
       <div id="cmpLayer" class="cmp-layer" hidden><img id="cmpImg" alt="Original pattern, on the left of the divider"><div class="cmp-bar" id="cmpBar"><span class="cmp-tag left">Original</span><span class="cmp-knob" aria-hidden="true"></span><span class="cmp-tag right">New</span></div></div>
