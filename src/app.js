@@ -44,7 +44,8 @@ function loadImage(img,name,isSample){
   if(S.fixMode)$('fixBtn').click();closeFixPop();waitForGo();
   loadFixes(name,c.width,c.height);
   $('fileName').textContent=name;$('sampleTag').hidden=!isSample;$('saveProject').disabled=false;$('sSize').textContent=c.width+' × '+c.height+' px';
-  if(S.origURL)URL.revokeObjectURL(S.origURL);c.toBlob(b=>{S.origURL=URL.createObjectURL(b);if(S.view==='original')showView();});
+  // (the old picture is let go only once the view shows the new one: let go while still showing, the browser asks for it again and fails)
+  if(!S.cropLoading)S.cropUndo=[];const oldURL=S.origURL;S.origURL=null;c.toBlob(b=>{S.origURL=URL.createObjectURL(b);if(S.view==='original')showView();if(oldURL)setTimeout(()=>URL.revokeObjectURL(oldURL),2000);});
   findCrop();
   // (the size this picture was last used at here, or the size a saved PNG says it was made at; otherwise the
   // longest side stays as it is and the other follows the picture)
@@ -452,7 +453,7 @@ function drawMeasure(){const R=$('measureLayer'),img=$('view');
     [a,b].map(q=>`<circle class="ms-end" cx="${q[0]}" cy="${q[1]}" r="${5*k}" style="stroke-width:${2*k}px"/>`).join('')+
     `<text class="ms-text" x="${(a[0]+b[0])/2}" y="${(a[1]+b[1])/2-12*k}" text-anchor="middle" style="font-size:${15*k}px;stroke-width:${4*k}px">${len.toFixed(3)} in  ${fmtAngle(lineAngle(a,b))}</text>`;
   $('rulerRead').hidden=false;$('rulerRead').textContent='Measured '+txt;}
-function setMeasure(on){S.measure=on;S.measureLine=null;$('measureBtn').setAttribute('aria-pressed',String(on));drawMeasure();if(!on)$('rulerRead').hidden=true;}
+function setMeasure(on){if(on&&S.cropOn)setCrop(false);S.measure=on;S.measureLine=null;$('measureBtn').setAttribute('aria-pressed',String(on));drawMeasure();if(!on)$('rulerRead').hidden=true;}
 function layerScale(){const img=$('view');return img.naturalWidth?Math.min(img.offsetWidth/img.naturalWidth,img.offsetHeight/img.naturalHeight):1;}
 function fixAtJunction(J){return S.fixes.filter(f=>{const[x,y]=srcToWork(f.sx,f.sy);return Math.hypot(x-J.wx,y-J.wy)<8;});}
 function drawFixLayer(){const L=$('fixLayer');if(!S.fixMode||!S.strokes||S.view==='original'||S.view==='compare'){L.setAttribute('hidden','');return;}
@@ -1289,7 +1290,7 @@ function setAreaMode(on){if(!on&&S.areaPending)S.areaPending=null;S.areaMode=on;
   $('fixHelp').textContent=on?'Drag a box around the spot to replace; the dashed box shows the spot it copies. Dots mark lines crossing the edge: aim for green; red ones won\'t line up, so move that edge (Esc to cancel).':'Click a dot or a line to choose how it should look, or drag it to reshape it. To bend a line at a spot of your own, click the line and choose Add a dot here, then drag the dot.';}
 S.areaFlip='lr';$('fixAreaFlip').addEventListener('change',e=>{S.areaFlip=e.target.value;});
 $('fixArea').addEventListener('click',()=>{closeFixPop();if(S.penMode)setPen(null);S.mirrorPick=null;S.symPending=null;if(S.drawMode)setDrawMode(false);setAreaMode(!S.areaMode);});
-$('fixBtn').addEventListener('click',()=>{if(!S.go&&!S.fixMode)setMode('drawn');S.fixMode=!S.fixMode;if(S.fixMode&&S.measure)setMeasure(false);S.mirrorPick=null;setAreaMode(false);setDrawMode(false);if(S.penMode)setPen(null);S.symPending=null;$('fixBtn').setAttribute('aria-pressed',String(S.fixMode));$('fixBar').hidden=!S.fixMode;
+$('fixBtn').addEventListener('click',()=>{if(!S.go&&!S.fixMode)setMode('drawn');S.fixMode=!S.fixMode;if(S.fixMode&&S.cropOn)setCrop(false);if(S.fixMode&&S.measure)setMeasure(false);S.mirrorPick=null;setAreaMode(false);setDrawMode(false);if(S.penMode)setPen(null);S.symPending=null;$('fixBtn').setAttribute('aria-pressed',String(S.fixMode));$('fixBar').hidden=!S.fixMode;
   if(S.fixMode&&S.view==='original'){S.view='result';document.querySelectorAll('[data-view]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.view==='result')));showView();}
   closeFixPop();drawFixLayer();updateFixBar();});
 // (only drags changed: redraw straight away; anything else: the program runs again)
@@ -1916,4 +1917,5 @@ function markFixes(PUR,BLU,w,h,toW,cell){const pts=S.strokes,offs=S.offs,lwW=Mat
 /*@@price.js@@*/
 /*@@layout.js@@*/
 /*@@layers.js@@*/
+/*@@crop.js@@*/
 })();

@@ -11,6 +11,7 @@ The page is src/page.html with three markers filled in:
   /*@@price.js@@*/    <- src/price.js (the Price tab; its marker sits at the end of app.js, inside its scope)
   /*@@layout.js@@*/   <- src/layout.js (the Cut layout tab, after price.js)
   /*@@layers.js@@*/   <- src/layers.js (layers: traced drawings over the pattern)
+  /*@@crop.js@@*/     <- src/crop.js (cut the pattern down to a box or an oval)
 Each file in src/worker/ starts with a short description and a dashed line; those two lines
 are left out of the built page. The worker files are pieces of one script, joined in order.
 """
@@ -42,7 +43,8 @@ def build():
                          ('/*@@app.js@@*/', read(os.path.join(SRC, 'app.js'))),
                          ('/*@@price.js@@*/', read(os.path.join(SRC, 'price.js'))),
                          ('/*@@layout.js@@*/', read(os.path.join(SRC, 'layout.js'))),
-                         ('/*@@layers.js@@*/', read(os.path.join(SRC, 'layers.js')))):
+                         ('/*@@layers.js@@*/', read(os.path.join(SRC, 'layers.js'))),
+                         ('/*@@crop.js@@*/', read(os.path.join(SRC, 'crop.js')))):
         if page.count(marker) != 1:
             sys.exit(f'build: marker {marker} not found exactly once in src/page.html')
         page = page.replace(marker, text)

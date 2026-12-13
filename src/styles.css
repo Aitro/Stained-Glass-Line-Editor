@@ -363,3 +363,15 @@ details.pp-sec[open]>summary{margin-bottom:8px}
 .lay-add{align-self:flex-start;font-size:.88rem;padding:6px 12px;border:1px solid var(--line);border-radius:8px;cursor:pointer;background:var(--panel)}
 .lay-add:hover{border-color:var(--accent)}
 .app.pricing .layers-layer,.app.laying .layers-layer{display:none!important}
+
+/* crop: the box (or oval) over the pattern, everything outside dimmed; never part of the pattern until Crop is pressed */
+.crop-layer{position:absolute;left:0;top:0;z-index:4;cursor:default;touch-action:none;overflow:visible}
+.crop-layer .cr-dim{fill:rgba(20,24,30,.45)}
+.crop-layer .cr-edge{fill:none;stroke:#e07800}
+.crop-layer .cr-frame{fill:none;stroke:#e07800}
+.crop-layer .cr-grip{fill:none;stroke:#e07800;stroke-linecap:square}
+.crop-layer .cr-third{stroke:#e07800;opacity:.35}
+.crop-layer .cr-text{fill:#7a3d00;stroke:#fff;paint-order:stroke;font-family:var(--f-mono);font-weight:600}
+.crop-num{width:4.5em}
+#cropBtn[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);font-weight:600}
+.app.pricing #cropLayer,.app.pricing #cropBar,.app.laying #cropBar{display:none!important}

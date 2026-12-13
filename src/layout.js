@@ -6,7 +6,7 @@
 // with a grain keep the direction they have in the pattern; the others are turned to sit flat in their strip.
 S.layoutOn=false;S.tab='pattern';S.layRun=0;S.lyPhoto={};S.lyManual={};S.lyEdit=null;const FLAW_PPI=10,SHEET_PPI=50;
 if(!('layGap'in S.pr))S.pr.layGap=0.25;if(!('layEdge'in S.pr))S.pr.layEdge=0.25;
-function setTab(t){if(t!=='pattern'&&t!=='price'&&t!=='layout')t='pattern';S.tab=t;const app=document.querySelector('.app');
+function setTab(t){if(t!=='pattern'&&t!=='price'&&t!=='layout')t='pattern';if(t!=='pattern'&&S.cropOn)setCrop(false);S.tab=t;const app=document.querySelector('.app');
   if(t==='price')setPriceTab(true);else if(S.priceOn)setPriceTab(false);
   S.layoutOn=t==='layout';app.classList.toggle('laying',S.layoutOn);$('layoutRail').hidden=!S.layoutOn;$('layoutView').hidden=!S.layoutOn;
   if(t==='pattern')$('patternRail').hidden=false;
